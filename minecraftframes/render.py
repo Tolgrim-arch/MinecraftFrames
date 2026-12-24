@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import math
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -165,6 +166,26 @@ def render(folder: str | Path, *, quality: str = "draft", span: tuple[float, flo
     loud = f"{info['lufs']:.1f} LUFS" if info["lufs"] is not None else "silent"
     tell(f"{target}  ({target.stat().st_size / 1e6:.1f} MB, {loud}, {time.time() - t0:.0f} s)")
     return target
+
+
+def light(src: Path, megabytes: float = 6.6) -> Path:
+    """A copy that weighs less than `megabytes`, at 720 wide: Google Drive takes about 7 MB from an agent. The good one stays beside it."""
+    r = subprocess.run([ffmpeg(), "-hide_banner", "-i", str(src)], capture_output=True, text=True, check=False)
+    m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", r.stderr)
+    if not m:
+        raise RuntimeError(f"{src} is not a video: render it first with --final")
+    seconds = int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3])
+    rate = int(megabytes * 8e6 / seconds * 0.97 - 128_000)
+    if rate < 250_000:
+        raise RuntimeError(f"{seconds:.0f} s do not fit in {megabytes:g} MB with a picture worth seeing: upload {src} by hand")
+    out = src.with_name(f"{src.stem}-light.mp4")
+    with tempfile.TemporaryDirectory() as tmp:
+        base = [ffmpeg(), "-v", "error", "-y", "-i", str(src), "-vf", "scale=720:-2:flags=lanczos", "-c:v", "libx264", "-preset", "slow", "-b:v", str(rate), "-passlogfile", str(Path(tmp) / "x")]
+        for end in (["-pass", "1", "-an", "-f", "null", os.devnull], ["-pass", "2", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(out)]):
+            r = subprocess.run([*base, *end], capture_output=True, text=True, check=False)
+            if r.returncode:
+                raise RuntimeError(f"ffmpeg failed: {r.stderr[-400:]}")
+    return out
 
 
 def _last(log: Path) -> int:

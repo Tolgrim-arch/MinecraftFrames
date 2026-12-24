@@ -207,5 +207,8 @@ def test_new_project_works(tmp_path, monkeypatch, capsys):
     assert cli.main(["check", "mi-video"]) == 0
     assert cli.main(["render", "mi-video", "--span", "0-0.2", "--workers", "1"]) == 0
     assert (tmp_path / "projects/mi-video/build/mi-video-part.mp4").stat().st_size > 1000
+    b = tmp_path / "projects/mi-video/build"
+    assert cli.main(["light", "mi-video"]) == 1                                # there is no final one yet
+    assert render.light(b / "mi-video-part.mp4").stat().st_size < 7e6
     assert cli.main(["render", "otro"]) == 1
     assert "mi-video" in capsys.readouterr().err

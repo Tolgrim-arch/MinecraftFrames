@@ -80,6 +80,8 @@ def _parser() -> argparse.ArgumentParser:
     c.add_argument("--workers", type=int)
     c.add_argument("--out")
     c.add_argument("--force", action="store_true", help="also with errors of `check`")
+    c = cmd("light", "a copy of the final mp4 under 7 MB, to send it or to save it in Google Drive")
+    c.add_argument("--megabytes", type=float, default=6.6)
     cmd("audio", "only the sound, in build/audio.wav")
     cmd("script", "the text to record, scene by scene")
     c = cmd("voice", "take the recording audio/voice.* and cut it by scenes; --test makes a synthetic one")
@@ -266,6 +268,10 @@ def _run(a) -> int:
         if a.final and not a.force and _check(p):
             raise RuntimeError("correct the errors above first, or use --force")
         render.render(p, quality="final" if a.final else "draft", span=a.span, workers=a.workers, out=a.out)
+    elif a.command == "light":
+        v = render.load(p)
+        f = render.light(v.folder / "build" / f"{v.name}.mp4", a.megabytes)
+        print(f"{f}  ({f.stat().st_size / 1e6:.1f} MB)")
     elif a.command == "audio":
         v = render.load(p)
         f = v.folder / "build" / "audio.wav"

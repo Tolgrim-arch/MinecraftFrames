@@ -18,6 +18,7 @@ python -m minecraftframes new mi-video            # crea projects/mi-video/video
 3. `python -m minecraftframes sheet mi-video`: muchos instantes en una imagen. **Ábrela y mírala.** Con `--scene 2` o `--span 3-7.5` se ve una parte de cerca.
 4. `python -m minecraftframes frame mi-video 4.2 --final`: un instante a tamaño real.
 5. `python -m minecraftframes render mi-video`: borrador (unos 2 s de espera por segundo de video). Con `--final`, 1080x1920 (unos 20 s por segundo con 4 núcleos). Queda en `projects/mi-video/build/`.
+6. `python -m minecraftframes light mi-video`: copia de menos de 7 MB del video final. El conector de Google Drive no acepta archivos más grandes, y solo toma archivos de la carpeta de trabajo (no de `/tmp`). El original pesado se entrega aparte.
 
 No busques nombres en internet: `assets` los tiene todos. Si un nombre no existe, el error dice los parecidos.
 
