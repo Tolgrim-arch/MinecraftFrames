@@ -12,7 +12,7 @@ import numpy as np
 
 from minecraftframes import assets, molang
 from minecraftframes.blocks import sound_of
-from minecraftframes.mobs import FLYERS, SWIMMERS, Model, resolve
+from minecraftframes.mobs import CARRIES, FLOATING, FLYERS, SWIMMERS, VEHICLES, Model, resolve
 from minecraftframes.raster import CUTOUT, GLOW, TWOSIDED, Quads, Textures
 
 if TYPE_CHECKING:
@@ -20,6 +20,9 @@ if TYPE_CHECKING:
 
 COMPASS = {"south": 0.0, "southwest": 45.0, "west": 90.0, "northwest": 135.0, "north": 180.0, "northeast": 225.0, "east": 270.0, "southeast": 315.0}
 
+# how high one sits on them
+SEATS = {"boat": 0.2, "chest_boat": 0.2, "minecart": 0.2, "horse": 1.42, "skeleton_horse": 1.42, "zombie_horse": 1.42, "donkey": 1.24, "mule": 1.31, "pig": 1.02, "strider": 1.6, "camel": 1.85, "llama": 1.62, "trader_llama": 1.62, "spider": 0.85,
+         "chicken": 0.72, "ravager": 2.1}
 PROPERTIES = {"minecraft:armadillo_state": "unrolled", "minecraft:climate_variant": "temperate"}
 
 
@@ -74,6 +77,7 @@ class Thing:
     """Position, turn and size in time. `at` is always a second of the scene, or a word that is said in it."""
 
     height, reach = 1.0, 0.5
+    mounted = False                                                            # it turns with what it rides
 
     def __init__(self, scene: Scene, pos, *, face=0.0, scale: float = 1.0, grounded: bool = False) -> None:
         self.scene, self.grounded = scene, grounded
@@ -95,7 +99,9 @@ class Thing:
     # ------------------------------------------------------------------ where
     def pos(self, t: float) -> np.ndarray:
         if self.ride and t >= self.ride[1]:
-            return self.ride[0].pos(t) + np.array(self.ride[2])
+            on, _, (x, y, z) = self.ride
+            a = math.radians(on._turned(t))
+            return on.pos(t) + (x * math.cos(a) - z * math.sin(a), y, x * math.sin(a) + z * math.cos(a))
         p = np.array(self.path(t), float)
         if self.grounded and self.scene.world:
             p[1] = self.scene.ground(self.path, t)
@@ -190,7 +196,7 @@ class Thing:
         return self
 
     def sit_on(self, other: Thing, at=0.0, offset=(0, 0.6, 0)):
-        """Go wherever the other goes."""
+        """Go wherever the other goes. offset: to its left, up, and ahead."""
         self.ride = (other, self.scene.time(at), tuple(offset))
         return self
 
@@ -202,7 +208,8 @@ class Thing:
         return on and self.size(t) > 0.012
 
     def _turned(self, t: float) -> float:
-        return self.yaw(t) + sum(deg * EASES["smooth"](min(max((t - a) / s, 0), 1)) for a, s, deg in self.spinning if t >= a)
+        face = self.ride[0]._turned(t) if self.ride and self.mounted and t >= self.ride[1] else self.yaw(t)
+        return face + sum(deg * EASES["smooth"](min(max((t - a) / s, 0), 1)) for a, s, deg in self.spinning if t >= a)
 
     def matrix(self, t: float) -> np.ndarray:
         a = math.radians(180 - self._turned(t))
@@ -236,10 +243,12 @@ class Thing:
 class Actor(Thing):
     """A mob or a player."""
 
-    def __init__(self, scene: Scene, kind: str, pos, *, face="south", scale: float = 1.0, variant: str = "default", baby: bool = False, skin: str | None = None, dye: str | None = None,
-                 profession: str = "farmer", ground: bool | None = None) -> None:
+    def __init__(self, scene: Scene, kind: str, pos, *, face="south", scale: float = 1.0, variant: str = "default", baby: bool = False, skin: str | None = None, dye: str | tuple | None = None,
+                 profession: str | None = None, biome: str | None = None, level: int | str = 0, markings: str | None = None, armor: str | None = None,
+                 saddle: bool = False, ground: bool | None = None) -> None:
         self.kind = resolve(kind)
-        self.look = {"variant": variant, "baby": baby, "skin": skin, "dye": dye, "profession": profession}
+        self.look = {"variant": variant, "baby": baby, "skin": skin, "dye": dye, "profession": profession, "biome": biome or (scene.world.biome if scene.world else "plains"), "level": level,
+                     "markings": markings, "armor": armor, "saddle": saddle}
         self.model = Model(scene.textures, kind, **self.look)
         self.height, self.reach = self.model.height, self.model.reach
         on_ground = self.kind not in FLYERS | SWIMMERS if ground is None else ground
@@ -251,6 +260,34 @@ class Actor(Thing):
         self.dead: float | None = None
         self.swell_ch = Channel(0.0)
         self.questions: list[tuple[float, dict]] = []
+        self.up, self.blocks = 0.0, self._blocks(variant)
+        if self.kind != "ender_dragon" and scale:                              # its size as it stands, not as it is in the file
+            p = self.quads(0.3, scene.textures).moved(np.linalg.inv(self.matrix(0.3))).p
+            if len(p):
+                low, high = float(p[..., 1].min()), float(p[..., 1].max())
+                self.up = -low if self.kind in FLOATING else 0.0
+                self.height, self.reach = high + self.up, float(np.abs(p[..., [0, 2]]).max())
+
+    def _blocks(self, variant: str) -> list[tuple[Quads, str, np.ndarray]]:
+        """The real blocks that a mob carries: (its quads, the bone it goes with, where)."""
+        put = []
+
+        def add(name: str, bone: str, at, size: float, turned: float = 0.0) -> None:
+            a = math.radians(turned)
+            m = np.eye(4)
+            m[:3, :3] = np.array([[math.cos(a), 0, math.sin(a)], [0, 1, 0], [-math.sin(a), 0, math.cos(a)]]) * size
+            m[:3, 3] = np.array(at, float) - m[:3, :3] @ (0.5, 0, 0.5)
+            put.append((self.scene.block_shape(name), bone, m))
+
+        if self.kind in CARRIES:
+            add(CARRIES[self.kind], "", (0, 0.19, 0), 0.75)
+        elif self.kind == "snow_golem" and variant != "sheared":
+            add("carved_pumpkin", "head", (0, 1.19, 0), 0.625, 180)
+        elif self.kind == "mooshroom" and not self.look["baby"]:
+            kind = "brown_mushroom" if variant == "brown" else "red_mushroom"
+            for bone, at, turned in (("body", (0.22, 1.375, -0.3), 42), ("body", (-0.2, 1.375, 0.42), 10), ("head", (0, 1.5, -0.68), 12)):
+                add(kind, bone, at, 0.75, turned)
+        return put
 
     @property
     def humanoid(self) -> bool:
@@ -278,7 +315,7 @@ class Actor(Thing):
                 self.turn(math.degrees(math.atan2(-(b[0] - a[0]), b[2] - a[2])), t, 0.2 if i or t > 0 else 0.0)
             t += sec
         self._walks.append((begin, t, v))
-        if steps and self.kind not in FLYERS | SWIMMERS:
+        if steps and self.kind not in FLYERS | SWIMMERS | VEHICLES:
             gap = max(0.24, 1.35 / max(v, 0.5) * 0.62)
             n = int((t - begin) / gap)
             for i in range(n):
@@ -367,6 +404,16 @@ class Actor(Thing):
     def sneak(self, at=0.0, seconds: float = 1.0):
         return self._act("sneak", at, seconds)
 
+    def sit_on(self, other: Thing, at=0.0, offset=None):
+        """Ride a mob, a boat or a minecart, or sit on a block: seated at its height, and turning with it. offset: to its left, up, and ahead."""
+        if offset is None:
+            kind = getattr(other, "kind", "")
+            offset = (0, SEATS.get(kind, other.height * 0.9) * other.size(self.scene.time(at)), {"camel": 0.55, "llama": -0.25, "trader_llama": -0.25}.get(kind, 0))
+        self.mounted = True
+        if self.humanoid:
+            self.sit(at)
+        return super().sit_on(other, at, offset)
+
     def sit(self, at=0.0, seconds: float = 1e9):
         return self._act("sit", at, seconds)
 
@@ -428,6 +475,12 @@ class Actor(Thing):
                 far += (min(t, b) - a) * 20 * k * 0.8
                 now = max(now, max(k, 0.42) * min(1, (t - a) / 0.15, max(0.0, (b + 0.15 - t) / 0.15)))
         return far, now
+
+    def _to_camera(self, t: float) -> tuple[float, float]:
+        """The turn that makes a flat picture face the camera."""
+        d = np.linalg.inv(self.matrix(t)[:3, :3]) @ (self.scene.camera.eye(t) - self.pos(t) - (0, self.height * self.size(t) / 2, 0))
+        d = d / (np.linalg.norm(d) + 1e-9)
+        return math.degrees(math.asin(d[1])), -math.degrees(math.atan2(d[0], d[2]))
 
     def _head(self, t: float) -> tuple[float, float]:
         out = (0.0, 0.0)
@@ -501,7 +554,7 @@ class Actor(Thing):
                 if arms:
                     add("rightleg", (-82 * k, 10, 0))
                     add("leftleg", (-82 * k, -10, 0))
-                    down -= 0.6 * k
+                    down -= 0.6 * k * min(1.0, self.height / 1.85)
             elif kind == "sneak" and arms:
                 add("body", (28 * k, 0, 0))
                 add("head", (-28 * k if "head" in self.model.bones and self.model.bones["head"].get("parent") else 0, 0, 0))
@@ -550,7 +603,9 @@ class Actor(Thing):
         env = molang.Env(life_time=t + 10, modified_distance_moved=far if not fly else t * 6, distance_from_camera=5.0, modified_move_speed=v, target_x_rotation=hx, target_y_rotation=hy, head_x_rotation=lambda *_: hx,
                          head_y_rotation=lambda *_: hy, is_on_ground=float(not fly), is_alive=1.0, health=20.0, max_health=20.0, is_moving=float(v > 0.05 or fly), ground_speed=v * 4, is_baby=float(self.look["baby"]),
                          swell_amount=self.swell_ch(t), wing_flap_position=t * 9 if fly else 0.0, wing_flap_speed=1.0 if fly else 0.0, body_y_rotation=0.0, delta_time=1 / 30, key_frame_lerp_factor=0.0,
-                         anim_time=t, frame_alpha=0.0, is_in_water=float(self.kind in SWIMMERS), is_in_water_or_rain=float(self.kind in SWIMMERS), vertical_speed=0.0, scale=1.0, is_eating=0.0, property=lambda name="", *_: PROPERTIES.get(name, 0.0))
+                         anim_time=t, frame_alpha=0.0, camera_rotation=lambda i=0, *_: self._to_camera(t)[int(i)], is_in_water=float(self.kind in SWIMMERS), is_in_water_or_rain=float(self.kind in SWIMMERS), vertical_speed=0.0, scale=1.0, is_eating=0.0, property=lambda name="", *_: PROPERTIES.get(name, 0.0))
+        if self.look["saddle"]:
+            env.query["is_saddled"] = 1.0
         for at, q in self.questions:
             if at <= t + 1e-6:
                 env.query.update(q)
@@ -567,7 +622,13 @@ class Actor(Thing):
             r[0, 0] = r[1, 1] = math.cos(a)
             r[0, 1], r[1, 0] = -math.sin(a), math.sin(a)
             m = m @ r
-        q = self.lit(self.model.mesh(m, bones, self.model.hidden(env)), t)
+        m = m @ np.array([[1, 0, 0, 0], [0, 1, 0, self.up / k], [0, 0, 1, 0], [0, 0, 0, 1.0]])
+        parts = [self.model.mesh(m, bones, self.model.hidden(env), t)]
+        for shape, bone, where in self.blocks:
+            h = by[bone].copy() if bone else np.eye(4)
+            h[:3, 3] /= 16
+            parts.append(shape.moved(m @ h @ where))
+        q = self.lit(Quads.join(parts), t)
         s = self.swell_ch(t)
         if s > 0 and int(s * s * 14) % 2:
             q = q.with_(over=(1.0, 1.0, 1.0, 0.55))

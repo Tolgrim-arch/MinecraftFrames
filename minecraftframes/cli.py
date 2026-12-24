@@ -60,7 +60,7 @@ def _parser() -> argparse.ArgumentParser:
     c = cmd("assets", "find names: blocks, mobs, items, sounds, particles, music, worlds", False)
     c.add_argument("what", choices=("install", "blocks", "mobs", "items", "sounds", "particles", "music", "worlds", "synths"))
     c.add_argument("word", nargs="*", help="only those that contain every word")
-    c = cmd("look", "a picture of mobs, blocks or items, to choose them by eye", False)
+    c = cmd("look", "a picture of mobs, blocks or items, to choose them by eye. Options after a colon: horse:white,markings=whitedots,armor=gold", False)
     c.add_argument("names", nargs="+")
     c.add_argument("--out", default="build/look.png")
     c = cmd("bones", "the bones of a mob, for actor.pose()", False)
@@ -167,9 +167,15 @@ def _assets(a) -> None:
 
         names = {*table(), *JAVA}
     elif a.what == "mobs":
-        from minecraftframes.mobs import catalogue
+        from minecraftframes.mobs import JAVA, catalogue, options
 
         names = set(catalogue()) | {"player"}
+        if len(a.word) == 1 and (a.word[0] in names or a.word[0] in JAVA):
+            print(f"{a.word[0]}\n{options(a.word[0])}".strip())
+            names = {n for n in names if n != a.word[0]}
+            if not any(a.word[0] in n for n in names):
+                return
+            print("\nalso:", end=" ")
     elif a.what == "items":
         names = assets.item_paths()
     elif a.what == "sounds":
@@ -213,12 +219,13 @@ def _look(a) -> None:
         s.world = World.flat(24)
         name, _, variant = n.partition(":")
         if name == "player" or name in catalogue():
-            x = s.mob(name, (0, 0), **({"variant": variant} if variant else {}))
+            more = [p.partition("=") for p in variant.split(",") if p]
+            x = s.mob(name, (0, 0), **{k if eq else "variant": {"True": True, "true": True}.get(v, int(v) if v.isdigit() and k == "level" else v) if eq else k for k, eq, v in more})
         elif name in assets.item_paths():
             x = s.item(name, (0, 0), face=30, turning=0)
         else:
             x = s.block(n, (0, 0))
-        s.camera.shot(x, 1.9, angle=30)
+        s.camera.shot(x, max(1.9, 2.6 * x.reach / max(x.height, 0.1)), angle=30)
     e, cells = Engine(360, 450, samples=2), []
     for s, n in zip(v.scenes, a.names, strict=True):
         im = s.render(0.3, e)

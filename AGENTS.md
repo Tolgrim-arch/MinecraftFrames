@@ -67,10 +67,15 @@ s.build((-2, 0, -2), ["###\n#.#\n###", "###\n#.#\n###", "###\n###\n###"], {"#": 
 
 ### Actores
 
-`s.mob(tipo, pos, variant=, baby=, dye=, profession=, scale=)`, `s.player(pos, skin="skin.png")`, `s.item("diamond", pos)`, `s.block("tnt", pos)`, `s.picture("foto.png", pos, height=3)`.
+`s.mob(tipo, pos, variant=, baby=, scale=...)`, `s.player(pos, skin="skin.png")`, `s.item("diamond", pos)`, `s.block("tnt", pos)`, `s.picture("foto.png", pos, height=3)`.
 
 - Todos: `move`, `turn`, `jump`, `grow`, `spin`, `appear`, `vanish`, `flash`, `sit_on`.
 - Criaturas y jugadores: `walk(punto, punto..., at=, seconds= o speed=)`, `run`, `look_at("camera" | actor | punto)`, `attack(target=)`, `hurt`, `die`, `say("ambient")`, `wave`, `point`, `nod`, `shake`, `dance`, `cheer`, `sit`, `sneak`, `tremble`, `mine`, `hold("diamond_sword")`, `swell` (creeper a punto de explotar), `state(is_angry=1)`, `pose({"head": (0, 30, 0)})`.
+- **Aspecto**: `assets mobs horse` dice todo lo que acepta esa criatura (variantes, manchas, armaduras, oficios), y `look horse:white,markings=whitedots,armor=gold` lo dibuja.
+  - Aldeano: `biome="desert"` (si no se dice, el del mundo de la escena), `profession="librarian"` (o `"none"`), `level=5`. También el aldeano zombi.
+  - Caballo: `variant="black", markings="whitedots", armor="diamond", saddle=True`. Llama: `armor="red"` es su alfombra. Nautilo: `armor=` y `saddle=`.
+  - Oveja: `dye="pink"`. Pez tropical: `variant="typeB", dye=("blue", "yellow"), markings=2`. Creeper cargado: `variant="charged"`. Barca: `boat` o `chest_boat` con `variant="cherry"` (`bamboo` es la balsa).
+- **Montar**: `steve.sit_on(caballo, at=1)` lo sienta a su altura y gira con él. Vale para barcas, carros y cualquier criatura.
 - Bloques: `fall(at, height=8)`, `light_fuse`. Objetos: `collect(by=steve, at=)`.
 - El dragón (`ender_dragon`) y las demás criaturas que vuelan se ponen con altura: `(0, 6, 0)`, y se llevan con `move`.
 
@@ -120,7 +125,7 @@ Con `v.scene(say="...")` cada escena dura lo que su frase y salen subtítulos pa
 | `scene.py` | `Video`, `Scene`, `Camera`, transiciones |
 | `actors.py` | criaturas, jugadores, objetos, bloques sueltos |
 | `world.py`, `blocks.py` | mundos y modelos de los bloques |
-| `mobs.py`, `molang.py`, `dragon.py` | modelos y animaciones oficiales de las criaturas |
+| `mobs.py`, `molang.py`, `dragon.py`, `boats.py` | modelos y animaciones oficiales de las criaturas |
 | `raster.py`, `light.py`, `particles.py` | motor 3D, luz y color, partículas |
 | `overlay.py`, `font.py` | textos e interfaz |
 | `sound.py`, `fsb.py`, `voice.py`, `align.py`, `music/` | mezcla, sonidos del juego, voz y música |

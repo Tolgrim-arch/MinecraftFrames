@@ -109,6 +109,10 @@ def test_shot_keeps_the_actor_in_the_picture():
     lambda s: s.item("diamond", (0, 0)).collect(s.player((1, 1)), at=1),
     lambda s: s.block("tnt", (0, 0)).fall(0, height=5).light_fuse(0),
     lambda s: s.mob("ender_dragon", (0, 5, 0)).look_at("camera"),
+    lambda s: s.mob("villager", (0, 0), biome="desert", profession="cleric", level=3),
+    lambda s: s.mob("horse", (0, 0), variant="black", markings="whitedots", armor="gold", saddle=True),
+    lambda s: s.player((2, 2)).sit_on(s.mob("boat", (0, 0), variant="cherry").walk((3, 0), at=0, seconds=2)),
+    lambda s: s.mob("tropicalfish", (0, 1, 0), dye=("blue", "yellow"), markings=2),
     lambda s: s.mob("wolf", (0, 0)).state(is_angry=1).sit(0).spin(0).grow(2, at=0),
 ])
 def test_everything_the_guide_names_is_drawn(engine, make):
@@ -140,6 +144,38 @@ def test_transitions(engine, kind):
         assert v.frame(t, engine).shape == (320, 180, 3)
 
 
+def test_every_mob_is_drawn_and_none_is_under_the_ground():
+    from minecraftframes.mobs import FLOATING, catalogue, variants
+
+    _, s = scene()
+    for name in catalogue():
+        for look in [{}, *({"variant": x} for x in variants(name)[:20]), *([{"baby": True}] if "baby" in catalogue()[name]["geometry"] else [])]:
+            a = s.mob(name, (0, 0), **look)
+            q = a.quads(0.3, s.textures)
+            assert len(q), (name, look)
+            if name not in FLOATING | {"ender_dragon"}:
+                assert q.p[..., 1].min() > -0.2, (name, look)
+    assert 2.5 < s.mob("enderman", (0, 0)).height < 3 and 4 < s.mob("ghast", (0, 0)).height < 9
+
+
+def test_villagers_wear_what_their_world_does():
+    v = Video("t")
+    s = v.scene(1)
+    s.world = World.terrain("snowy", seed=1)
+    snow, desert = s.mob("villager", (0, 0)), s.mob("villager", (0, 0), biome="desert")
+    assert snow.look["biome"] == "snowy"
+    assert snow.model.quads.tex[0] != desert.model.quads.tex[0]
+
+
+def test_a_rider_goes_and_turns_with_its_mount():
+    _, s = scene()
+    horse = s.mob("horse", (0, 0)).walk((4, 0), at=0, seconds=2)
+    steve = s.player((3, 3)).sit_on(horse)
+    for t in (0.5, 1.5):
+        assert np.allclose(steve.pos(t)[[0, 2]], horse.pos(t)[[0, 2]])
+        assert steve._turned(t) == horse._turned(t)
+
+
 def test_check_finds_what_is_wrong():
     v, s = scene(2)
     s.world.fill((-1, 0, -1), (1, 3, 1), "stone")
@@ -153,7 +189,9 @@ def test_check_finds_what_is_wrong():
 
 
 @pytest.mark.parametrize(("call", "hint"), [
-    (lambda s: s.mob("creper", (0, 0)), "creeper"), (lambda s: s.item("diamnd", (0, 0)), "diamond"), (lambda s: s.world.set((0, 0, 0), "ston"), "stone"),
+    (lambda s: s.mob("creper", (0, 0)), "creeper"), (lambda s: s.mob("horse", (0, 0), markings="dots"), "whitedots"),
+    (lambda s: s.mob("villager", (0, 0), profession="baker"), "butcher"), (lambda s: s.mob("villager", (0, 0), biome="mars"), "desert"), (lambda s: s.mob("cow", (0, 0), variant="blue"), "warm"),
+    (lambda s: s.mob("pig", (0, 0), armor="gold"), "no armor"), (lambda s: s.item("diamnd", (0, 0)), "diamond"), (lambda s: s.world.set((0, 0, 0), "ston"), "stone"),
     (lambda s: s.sound("random.explod", 0), "random.explode"), (lambda s: s.burst("hart", (0, 0, 0)), "heart"),
 ])
 def test_errors_carry_the_answer(call, hint):
