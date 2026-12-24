@@ -1,0 +1,747 @@
+"""What acts in a scene: mobs, players, items and loose blocks. Everything is written with seconds of the scene (or a word of its narration) and can be drawn at any instant."""
+
+from __future__ import annotations
+
+import bisect
+import math
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
+import numpy as np
+
+from minecraftframes import assets, molang
+from minecraftframes.blocks import sound_of
+from minecraftframes.mobs import FLYERS, SWIMMERS, Model, resolve
+from minecraftframes.raster import CUTOUT, GLOW, TWOSIDED, Quads, Textures
+
+if TYPE_CHECKING:
+    from minecraftframes.scene import Scene
+
+COMPASS = {"south": 0.0, "southwest": 45.0, "west": 90.0, "northwest": 135.0, "north": 180.0, "northeast": 225.0, "east": 270.0, "southeast": 315.0}
+
+
+def _back(u: float) -> float:
+    return 1 + 2.7 * (u - 1) ** 3 + 1.7 * (u - 1) ** 2
+
+
+def _bounce(u: float) -> float:
+    for a, b, c in ((1 / 2.75, 0, 0), (2 / 2.75, 1.5 / 2.75, 0.75), (2.5 / 2.75, 2.25 / 2.75, 0.9375)):
+        if u < a:
+            return 7.5625 * (u - b) ** 2 + c
+    return 7.5625 * (u - 2.625 / 2.75) ** 2 + 0.984375
+
+
+EASES: dict[str, Callable[[float], float]] = {
+    "linear": lambda u: u, "smooth": lambda u: u * u * (3 - 2 * u), "in": lambda u: u * u, "out": lambda u: 1 - (1 - u) ** 2, "out3": lambda u: 1 - (1 - u) ** 3, "in3": lambda u: u**3,
+    "inout": lambda u: 4 * u**3 if u < 0.5 else 1 - (2 - 2 * u) ** 3 / 2, "back": _back, "bounce": _bounce, "step": lambda u: float(u >= 1),
+    "elastic": lambda u: u if u in (0, 1) else 2 ** (-10 * u) * math.sin((u * 10 - 0.75) * math.tau / 3) + 1,
+}
+
+
+def ease(name: str) -> Callable[[float], float]:
+    if name not in EASES:
+        raise ValueError(f"no ease {name!r}: use {', '.join(EASES)}")
+    return EASES[name]
+
+
+def _lerp(a, b, u: float):
+    return tuple(x + (y - x) * u for x, y in zip(a, b, strict=True)) if isinstance(a, tuple) else a + (b - a) * u
+
+
+class Channel:
+    """A value that changes in time by stretches."""
+
+    def __init__(self, value) -> None:
+        self.start, self.keys = value, []
+
+    def to(self, value, at: float, seconds: float, how: str = "smooth") -> None:
+        ease(how)
+        self.keys = [k for k in self.keys if k[0] < at]                        # what was written for later gives way
+        self.keys.append((at, max(seconds, 0.0), self(at), value, how))
+
+    def __call__(self, t: float):
+        i = bisect.bisect_right(self.keys, t, key=lambda k: k[0]) - 1
+        if i < 0:
+            return self.start
+        at, sec, a, b, how = self.keys[i]
+        return b if sec <= 0 or t >= at + sec else _lerp(a, b, EASES[how]((t - at) / sec))
+
+
+class Thing:
+    """Position, turn and size in time. `at` is always a second of the scene, or a word that is said in it."""
+
+    height = 1.0
+
+    def __init__(self, scene: Scene, pos, *, face=0.0, scale: float = 1.0, grounded: bool = False) -> None:
+        self.scene, self.grounded = scene, grounded
+        pos = tuple(float(v) for v in pos)
+        if len(pos) == 2:
+            pos = (pos[0], float(scene.world.top(*pos)) if scene.world else 0.0, pos[1])
+        if len(pos) != 3:
+            raise ValueError(f"a position is (x, z) on the ground or (x, y, z), not {pos}")
+        self.path = Channel(pos)
+        self.hops: list[tuple[float, float, float]] = []
+        self.yaw, self.size, self.tilt, self.roll = Channel(0.0), Channel(float(scale)), Channel(0.0), Channel(0.0)
+        self.yaw.start = self._angle(face, 0.0)
+        self.shown: list[tuple[float, bool]] = []
+        self.spinning: list[tuple[float, float, float]] = []
+        self.ride: tuple[Thing, float, tuple] | None = None
+        self.glow = Channel((0.0, 0.0, 0.0, 0.0))
+        self._walks: list[tuple[float, float, float]] = []
+
+    # ------------------------------------------------------------------ where
+    def pos(self, t: float) -> np.ndarray:
+        if self.ride and t >= self.ride[1]:
+            return self.ride[0].pos(t) + np.array(self.ride[2])
+        p = np.array(self.path(t), float)
+        if self.grounded and self.scene.world:
+            p[1] = self.scene.ground(p[0], p[2], t, p[1])
+        for a, sec, h in self.hops:
+            if a <= t < a + sec:
+                u = (t - a) / sec
+                p[1] += 4 * h * u * (1 - u)
+        return p
+
+    def centre(self, t: float) -> np.ndarray:
+        return self.pos(t) + (0, self.height * self.size(t) / 2, 0)
+
+    def _angle(self, face, t: float) -> float:
+        """A direction as degrees of the game: 0 south, 90 west, 180 north, 270 east."""
+        if isinstance(face, str):
+            if face == "camera":
+                e = self.scene.camera.eye(t)
+                return self._towards(e, t)
+            if face in COMPASS:
+                return COMPASS[face]
+            raise ValueError(f"no direction {face!r}: use degrees, 'camera', an actor, a position or {', '.join(COMPASS)}")
+        if isinstance(face, Thing):
+            return self._towards(face.pos(t), t)
+        if isinstance(face, (tuple, list, np.ndarray)):
+            p = [float(v) for v in face]
+            return self._towards((p[0], 0, p[-1]), t)
+        return float(face)
+
+    def _towards(self, p, t: float) -> float:
+        d = np.asarray(p, float) - self.pos(t)
+        return math.degrees(math.atan2(-d[0], d[2]))
+
+    # ------------------------------------------------------------------ writing
+    def turn(self, face, at=0.0, seconds: float = 0.25, how: str = "smooth"):
+        """Look with the whole body towards degrees, a compass name, "camera", an actor or a position."""
+        t = self.scene.time(at)
+        now = self.yaw(t)
+        self.yaw.to(now + (self._angle(face, t) - now + 180) % 360 - 180, t, seconds, how)
+        return self
+
+    def move(self, to, at=0.0, seconds: float = 1.0, how: str = "smooth"):
+        """Slide to (x, y, z) without walking."""
+        t = self.scene.time(at)
+        to = tuple(float(v) for v in to)
+        if len(to) == 2:
+            to = (to[0], self.path(t)[1], to[1])
+        self.path.to(to, t, seconds, how)
+        return self
+
+    def jump(self, at=0.0, height: float = 1.1, seconds: float = 0.55, times: int = 1):
+        t = self.scene.time(at)
+        for i in range(times):
+            self.hops.append((t + i * seconds, seconds, height))
+        return self
+
+    def grow(self, to: float, at=0.0, seconds: float = 0.4, how: str = "back"):
+        self.size.to(float(to), self.scene.time(at), seconds, how)
+        return self
+
+    def appear(self, at=0.0, seconds: float = 0.35, poof: bool = True, sound: str | None = "random.pop"):
+        """Not there until `at`; then it pops up."""
+        t = self.scene.time(at)
+        self.shown += [(-1e9, False), (t, True)]
+        full = self.size(t)
+        self.size.to(0.01, t - 1e-3, 0)
+        self.size.to(full, t, seconds, "back")
+        if poof:
+            self.scene.burst("poof", lambda s=self, t=t: s.pos(t) + (0, 0.4, 0), t, count=14, spread=0.35)
+        if sound:
+            self.scene.sound(sound, t, 0.6, where=self)
+        return self
+
+    def vanish(self, at=0.0, poof: bool = True, sound: str | None = "random.pop"):
+        t = self.scene.time(at)
+        self.shown.append((t, False))
+        if poof:
+            self.scene.burst("poof", lambda s=self, t=t: s.centre(t), t, count=22, spread=0.4)
+        if sound:
+            self.scene.sound(sound, t, 0.6, where=self)
+        return self
+
+    def spin(self, at=0.0, seconds: float = 1.0, turns: float = 1.0):
+        self.spinning.append((self.scene.time(at), seconds, turns * 360))
+        return self
+
+    def flash(self, colour="#FFFFFF", at=0.0, seconds: float = 0.3, strength: float = 0.8):
+        from minecraftframes.blocks import linear
+
+        t, c = self.scene.time(at), linear(colour)
+        self.glow.to((*c, strength), t, 0.02)
+        self.glow.to((*c, 0.0), t + 0.02, seconds)
+        return self
+
+    def sit_on(self, other: Thing, at=0.0, offset=(0, 0.6, 0)):
+        """Go wherever the other goes."""
+        self.ride = (other, self.scene.time(at), tuple(offset))
+        return self
+
+    def visible(self, t: float) -> bool:
+        on = True
+        for at, yes in sorted(self.shown, key=lambda x: x[0]):
+            if at <= t + 1e-6:
+                on = yes
+        return on and self.size(t) > 0.012
+
+    def _turned(self, t: float) -> float:
+        return self.yaw(t) + sum(deg * EASES["smooth"](min(max((t - a) / s, 0), 1)) for a, s, deg in self.spinning if t >= a)
+
+    def matrix(self, t: float) -> np.ndarray:
+        a = math.radians(180 - self._turned(t))
+        c, s = math.cos(a), math.sin(a)
+        m = np.eye(4)
+        m[:3, :3] = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+        for deg, axis in ((self.tilt(t), 0), (self.roll(t), 2)):
+            if deg:
+                r = math.radians(deg)
+                k = np.eye(3)
+                i, j = [x for x in range(3) if x != axis]
+                k[i, i] = k[j, j] = math.cos(r)
+                k[i, j], k[j, i] = -math.sin(r), math.sin(r)
+                m[:3, :3] = m[:3, :3] @ k
+        m[:3, :3] *= self.size(t)
+        m[:3, 3] = self.pos(t)
+        return m
+
+    def quads(self, t: float, tx: Textures) -> Quads:
+        raise NotImplementedError
+
+    def lit(self, q: Quads, t: float) -> Quads:
+        sky, blk = self.scene.light_at(self.centre(t), t)
+        g = self.glow(t)
+        ch = {"light": (sky, blk, 1.0)}
+        if g[3] > 0:
+            ch["over"] = g
+        return q.with_(**ch)
+
+
+class Actor(Thing):
+    """A mob or a player."""
+
+    def __init__(self, scene: Scene, kind: str, pos, *, face="camera", scale: float = 1.0, variant: str = "default", baby: bool = False, skin: str | None = None, dye: str | None = None,
+                 profession: str = "farmer", ground: bool | None = None) -> None:
+        self.kind = resolve(kind)
+        self.look = {"variant": variant, "baby": baby, "skin": skin, "dye": dye, "profession": profession}
+        self.model = Model(scene.textures, kind, **self.look)
+        self.height = self.model.height
+        on_ground = self.kind not in FLYERS | SWIMMERS if ground is None else ground
+        super().__init__(scene, pos, face=face, scale=scale, grounded=on_ground and len(pos) == 2)
+        self.eyes: list[tuple[float, object]] = []
+        self.acts: list[tuple[float, float, str, dict]] = []
+        self.held: list[tuple[float, Thing | None]] = []
+        self.poses: list[tuple[float, float, dict]] = []
+        self.dead: float | None = None
+        self.swell_ch = Channel(0.0)
+        self.questions: list[tuple[float, dict]] = []
+
+    @property
+    def humanoid(self) -> bool:
+        return {"rightarm", "leftarm", "head"} <= self.model.has
+
+    # ------------------------------------------------------------------ writing
+    def walk(self, *to, at=0.0, seconds: float | None = None, speed: float = 2.6, steps: bool = True, then=None):
+        """Walk through one or more points, (x, z) or (x, y, z), looking where it goes. speed: blocks a second (a player runs at 5.6). then: where it looks on arriving."""
+        t = self.scene.time(at)
+        if not to:
+            raise ValueError("walk needs at least one point: walk((3, 0), at=1)")
+        here = self.path(t)
+        pts = [here]
+        for p in to:
+            p = tuple(float(v) for v in p)
+            pts.append((p[0], pts[-1][1] if len(p) == 2 else p[1], p[-1]))
+        legs = [math.dist((a[0], a[2]), (b[0], b[2])) for a, b in zip(pts, pts[1:], strict=False)]
+        total = sum(legs) or 1e-6
+        v = total / seconds if seconds else speed
+        begin = t
+        for i, (a, b, d) in enumerate(zip(pts, pts[1:], legs, strict=False)):
+            sec = max(d / v, 1e-3)
+            self.path.to(b, t, sec, "linear")
+            if d > 1e-3:
+                self.turn(math.degrees(math.atan2(-(b[0] - a[0]), b[2] - a[2])), t, 0.2 if i or t > 0 else 0.0)
+            t += sec
+        self._walks.append((begin, t, v))
+        if steps and self.kind not in FLYERS | SWIMMERS:
+            gap = max(0.24, 1.35 / max(v, 0.5) * 0.62)
+            n = int((t - begin) / gap)
+            for i in range(n):
+                self.scene.steps.append((begin + (i + 0.5) * gap, self))
+        if then is not None:
+            self.turn(then, t, 0.3)
+        self.arrives = t
+        return self
+
+    def run(self, *to, at=0.0, **more):
+        more.setdefault("speed", 5.6)
+        return self.walk(*to, at=at, **more)
+
+    def look_at(self, target, at=0.0):
+        """Turn the head, up to 75 degrees, towards "camera", an actor or a position. None = straight ahead."""
+        if isinstance(target, str) and target != "camera":
+            raise ValueError("look_at takes 'camera', an actor, a position or None")
+        self.eyes.append((self.scene.time(at), target))
+        return self
+
+    def _act(self, name: str, at, seconds: float, **more):
+        self.acts.append((self.scene.time(at), seconds, name, more))
+        return self
+
+    def attack(self, at=0.0, target: Actor | None = None, times: int = 1, every: float = 0.45, damage: bool = True):
+        t = self.scene.time(at)
+        for i in range(times):
+            self._act("attack", t + i * every, 0.32)
+            if target is not None and damage:
+                target.hurt(t + i * every + 0.13, by=self)
+        return self
+
+    def hurt(self, at=0.0, by: Thing | None = None, push: float = 0.7, sound: bool = True):
+        """Red, a small jump back, and its complaint."""
+        t = self.scene.time(at)
+        self.flash("#FF2020", t, 0.4, 0.55)
+        self.hops.append((t, 0.3, 0.28))
+        if by is not None and push:
+            d = self.pos(t) - by.pos(t)
+            n = math.hypot(d[0], d[2]) or 1
+            p = self.path(t)
+            self.move((p[0] + d[0] / n * push, p[1], p[2] + d[2] / n * push), t, 0.3, "out")
+        if sound:
+            self.say("hurt", t)
+        return self
+
+    def die(self, at=0.0, sound: bool = True):
+        """Falls on its side, red, and turns into smoke."""
+        t = self.scene.time(at)
+        self.dead = t
+        self.glow.to((0.9, 0.02, 0.02, 0.5), t, 0.05)
+        self.shown.append((t + 1.0, False))
+        self.scene.burst("poof", lambda s=self, t=t: s.pos(t + 0.9) + (0, 0.3, 0), t + 0.95, count=26, spread=0.5)
+        if sound:
+            self.say("death", t)
+        return self
+
+    def say(self, event: str = "ambient", at=0.0, volume: float = 1.0, pitch: float = 1.0):
+        """Its own voice: ambient, hurt, death, or another event of the game. A mob without that sound stays silent."""
+        from minecraftframes.sound import mob_sound
+
+        t = self.scene.time(at)
+        if name := mob_sound(self.kind, event):
+            self.scene.sound(name, t, volume, pitch * (1.4 if self.look["baby"] else 1.0), where=self)
+        if event == "ambient":
+            self._act("speak", t, 0.5)
+        return self
+
+    def wave(self, at=0.0, seconds: float = 1.4):
+        return self._act("wave", at, seconds)
+
+    def point(self, at=0.0, seconds: float = 1.5):
+        return self._act("point", at, seconds)
+
+    def nod(self, at=0.0, seconds: float = 0.8):
+        return self._act("nod", at, seconds)
+
+    def shake(self, at=0.0, seconds: float = 0.9):
+        """Says no."""
+        return self._act("shake", at, seconds)
+
+    def dance(self, at=0.0, seconds: float = 4.0, bpm: float | None = None):
+        """On the beat of the music of the video, if it has one."""
+        return self._act("dance", at, seconds, bpm=bpm or self.scene.video.bpm or 120)
+
+    def sneak(self, at=0.0, seconds: float = 1.0):
+        return self._act("sneak", at, seconds)
+
+    def sit(self, at=0.0, seconds: float = 1e9):
+        return self._act("sit", at, seconds)
+
+    def cheer(self, at=0.0, seconds: float = 1.2):
+        """Both arms up, with jumps."""
+        t = self.scene.time(at)
+        self.jump(t, 0.5, 0.4, max(1, int(seconds / 0.4)))
+        return self._act("cheer", t, seconds)
+
+    def tremble(self, at=0.0, seconds: float = 1.0):
+        return self._act("tremble", at, seconds)
+
+    def mine(self, at=0.0, seconds: float = 1.0):
+        """Hits with the hand again and again. To break the block too: `scene.break_block(pos, at, seconds)`."""
+        t = self.scene.time(at)
+        for i in range(max(1, round(seconds / 0.28))):
+            self._act("attack", t + i * 0.28, 0.28)
+        return self
+
+    def pose(self, bones: dict, at=0.0, seconds: float = 0.3):
+        """Anything else: {"rightArm": (x, y, z)} in degrees of the game, or {"head": {"rotation": .., "position": .., "scale": ..}}. {} goes back to normal."""
+        clean = {}
+        for b, v in bones.items():
+            if b.lower() not in self.model.has:
+                raise ValueError(assets.suggest(b.lower(), self.model.has, "bone"))
+            clean[b.lower()] = dict(v) if isinstance(v, dict) else {"rotation": tuple(v)}
+        self.poses.append((self.scene.time(at), max(seconds, 1e-3), clean))
+        return self
+
+    def swell(self, at=0.0, seconds: float = 1.5, sound: bool = True):
+        """A creeper that is about to explode. It ends in `scene.explode(...)`, or in `calm`."""
+        t = self.scene.time(at)
+        self.swell_ch.to(1.0, t, seconds, "linear")
+        if sound:
+            self.scene.sound("random.fuse", t, 1.0, where=self)
+        return self
+
+    def calm(self, at=0.0, seconds: float = 0.4):
+        self.swell_ch.to(0.0, self.scene.time(at), seconds)
+        return self
+
+    def hold(self, item: str | None, at=0.0):
+        """An item, or a block, in the right hand. None = nothing."""
+        self.held.append((self.scene.time(at), None if item is None else _in_hand(self.scene, item)))
+        return self
+
+    def state(self, at=0.0, **query):
+        """Answers for the animations of the game: state(is_sitting=1), state(is_angry=1), state(is_sheared=1)..."""
+        self.questions.append((self.scene.time(at), {k.lower(): float(v) if not isinstance(v, str) else v for k, v in query.items()}))
+        return self
+
+    # ------------------------------------------------------------------ reading
+    def _gait(self, t: float) -> tuple[float, float]:
+        """(how much it has walked, as the game counts it, and how fast now, 0..1)."""
+        far, now = 0.0, 0.0
+        for a, b, v in self._walks:
+            if t > a:
+                k = min(v / 4.6, 1.0)
+                far += (min(t, b) - a) * 20 * k * 0.8
+                now = max(now, max(k, 0.42) * min(1, (t - a) / 0.15, max(0.0, (b + 0.15 - t) / 0.15)))
+        return far, now
+
+    def _head(self, t: float) -> tuple[float, float]:
+        out = (0.0, 0.0)
+        for i, (at, target) in enumerate(self.eyes):
+            if at > t:
+                break
+            aim = (0.0, 0.0)
+            if target is not None:
+                p = self.scene.camera.eye(t) if isinstance(target, str) else target.pos(t) + (0, target.height * target.size(t) * 0.85, 0) if isinstance(target, Thing) else np.asarray(target, float)
+                e = self.pos(t) + (0, self.height * self.size(t) * 0.88, 0)
+                d = p - e
+                yaw = (math.degrees(math.atan2(-d[0], d[2])) - self._turned(t) + 180) % 360 - 180
+                aim = (-math.degrees(math.atan2(d[1], math.hypot(d[0], d[2]))), yaw)
+                aim = (max(-50, min(50, aim[0])), max(-75, min(75, aim[1])))
+            u = EASES["smooth"](min(1.0, (t - at) / 0.3)) if i or at > 0 else 1.0
+            out = (out[0] + (aim[0] - out[0]) * u, out[1] + (aim[1] - out[1]) * u)
+        return out
+
+    def _extra(self, t: float) -> dict:
+        ex: dict[str, dict] = {}
+
+        def add(bone: str, rotation=(0, 0, 0), position=(0, 0, 0), scale=(1, 1, 1)) -> None:
+            e = ex.setdefault(bone, {"rotation": (0, 0, 0), "position": (0, 0, 0), "scale": (1, 1, 1)})
+            e["rotation"] = tuple(a + b for a, b in zip(e["rotation"], rotation, strict=True))
+            e["position"] = tuple(a + b for a, b in zip(e["position"], position, strict=True))
+            e["scale"] = tuple(a * b for a, b in zip(e["scale"], scale, strict=True))
+
+        player, arms = self.kind == "player", self.humanoid
+        if player:
+            far, v = self._gait(t)
+            s = math.cos(math.radians(far * 38.17)) * v
+            add("rightleg", (s * 80, 0, 0))
+            add("leftleg", (-s * 80, 0, 0))
+            add("rightarm", (-s * 57, 0, 0))
+            add("leftarm", (s * 57, 0, 0))
+            hx, hy = self._head(t)
+            add("head", (hx, hy, 0))
+            if self._holding(t):
+                add("rightarm", (-18, 0, 0))
+            breath = math.cos(math.radians(t * 20 * 5.16)) * 2.6 + 2.6
+            add("rightarm", (math.sin(t * 1.34) * 2.6, 0, breath))
+            add("leftarm", (-math.sin(t * 1.34) * 2.6, 0, -breath))
+        down = 0.0
+        for a, sec, kind, more in self.acts:
+            if not a <= t < a + sec:
+                continue
+            u, x = (t - a) / sec, t - a
+            env = min(1.0, x / 0.18, (a + sec - t) / 0.18)
+            k = EASES["smooth"](max(0.0, env))
+            if kind == "attack":
+                f = math.sin(min(1, math.sqrt(u)) * math.pi)
+                if arms:
+                    add("rightarm", (-95 * f - 15 * math.sin(u * math.pi), 0, -18 * f))
+                    add("body", (0, 14 * math.sin(math.sqrt(u) * math.tau), 0))
+                else:
+                    add("head", (-28 * f, 0, 0), (0, 0, -3.0 * f))
+            elif kind == "wave" and arms:
+                add("rightarm", (0, 0, k * (150 + 18 * math.sin(x * 13))))
+            elif kind == "point" and arms:
+                add("rightarm", (-88 * k, 0, 0))
+            elif kind == "nod":
+                add("head", (22 * k * math.sin(x * 14), 0, 0))
+            elif kind == "shake":
+                add("head", (0, 30 * k * math.sin(x * 15), 0))
+            elif kind == "speak":
+                add("head", (-12 * math.sin(u * math.pi), 0, 0))
+            elif kind == "cheer" and arms:
+                add("rightarm", (0, 0, k * (160 + 10 * math.sin(x * 16))))
+                add("leftarm", (0, 0, -k * (160 - 10 * math.sin(x * 16))))
+            elif kind == "sit":
+                if arms:
+                    add("rightleg", (-82 * k, 10, 0))
+                    add("leftleg", (-82 * k, -10, 0))
+                    down -= 0.6 * k
+            elif kind == "sneak" and arms:
+                add("body", (28 * k, 0, 0))
+                add("head", (-28 * k if "head" in self.model.bones and self.model.bones["head"].get("parent") else 0, 0, 0))
+                add("rightarm", (22 * k, 0, 0))
+                add("leftarm", (22 * k, 0, 0))
+                down -= 0.12 * k
+            elif kind == "dance":
+                b = (t + self.scene.start) * more["bpm"] / 60 * math.pi
+                hit = abs(math.sin(b))
+                if arms:
+                    add("rightarm", (-60 * k - 45 * k * math.sin(b), 0, 25 * k))
+                    add("leftarm", (-60 * k + 45 * k * math.sin(b), 0, -25 * k))
+                    add("head", (10 * k * hit, 0, 9 * k * math.sin(b)))
+                else:
+                    add("head", (0, 0, 16 * k * math.sin(b)))
+                down += 0.10 * k * hit
+            elif kind == "tremble":
+                add("body" if "body" in self.model.has else self.model.order[0], (0, 4 * k * math.sin(x * 60), 0), (0.35 * k * math.sin(x * 71), 0, 0))
+        if self.poses:
+            goal: dict = {}
+            for at, sec, bones in self.poses:
+                if at > t:
+                    break
+                w = EASES["smooth"](min(1.0, (t - at) / sec))
+                for b in set(goal) | set(bones):
+                    old, new = goal.get(b, {}), bones.get(b, {})
+                    goal[b] = {c: tuple(p + (q - p) * w for p, q in zip(old.get(c, d), new.get(c, d), strict=True)) for c, d in (("rotation", (0, 0, 0)), ("position", (0, 0, 0)), ("scale", (1, 1, 1)))}
+            for b, ch in goal.items():
+                add(b, **ch)
+        ex["__down"] = down
+        return ex
+
+    def _holding(self, t: float) -> Thing | None:
+        out = None
+        for at, item in sorted(self.held, key=lambda x: x[0]):
+            if at <= t + 1e-6:
+                out = item
+        return out
+
+    def quads(self, t: float, tx: Textures) -> Quads:
+        ex = self._extra(t)
+        down = ex.pop("__down")
+        far, v = self._gait(t)
+        hx, hy = self._head(t)
+        fly = self.kind in FLYERS | SWIMMERS
+        env = molang.Env(life_time=t + 10, modified_distance_moved=far if not fly else t * 6, distance_from_camera=5.0, modified_move_speed=v, target_x_rotation=hx, target_y_rotation=hy, head_x_rotation=lambda *_: hx,
+                         head_y_rotation=lambda *_: hy, is_on_ground=float(not fly), is_alive=1.0, health=20.0, max_health=20.0, is_moving=float(v > 0.05 or fly), ground_speed=v * 4, is_baby=float(self.look["baby"]),
+                         swell_amount=self.swell_ch(t), wing_flap_position=t * 9 if fly else 0.0, wing_flap_speed=1.0 if fly else 0.0, body_y_rotation=0.0, delta_time=1 / 30, key_frame_lerp_factor=0.0,
+                         anim_time=t, frame_alpha=0.0, is_in_water=float(self.kind in SWIMMERS), is_in_water_or_rain=float(self.kind in SWIMMERS), vertical_speed=0.0, scale=1.0, is_eating=0.0)
+        for at, q in self.questions:
+            if at <= t + 1e-6:
+                env.query.update(q)
+        if any(a <= t < a + s and k == "sit" for a, s, k, _ in self.acts):
+            env.query.update(is_sitting=1.0, state=2.0)
+        bones, by = self.model.pose(env, ex)
+        m = self.matrix(t)
+        k = self.model.scale
+        m = m @ np.diag([k, k, k, 1.0])
+        m[1, 3] += down * self.size(t)
+        if self.dead is not None and t >= self.dead:
+            a = math.radians(min(1.0, math.sqrt(min(1.0, (t - self.dead) / 0.55))) * 90)
+            r = np.eye(4)
+            r[0, 0] = r[1, 1] = math.cos(a)
+            r[0, 1], r[1, 0] = -math.sin(a), math.sin(a)
+            m = m @ r
+        q = self.lit(self.model.mesh(m, bones, self.model.hidden(env)), t)
+        s = self.swell_ch(t)
+        if s > 0 and int(s * 10) % 2:
+            q = q.with_(over=(1.0, 1.0, 1.0, 0.55))
+        item = self._holding(t)
+        if item is not None:
+            hand = "rightitem" if "rightitem" in by else "rightarm" if "rightarm" in by else "arms" if "arms" in by else None
+            if hand:
+                h = by[hand].copy()
+                h[:3, 3] /= 16
+                q = Quads.join([q, self.lit(item.held_quads(m @ h, tx, self.model, hand), t)])
+        return q
+
+
+def _in_hand(scene: Scene, name: str) -> Item | Block:
+    from minecraftframes.blocks import split
+
+    if name in assets.item_paths():
+        return Item(scene, name, (0, 0, 0))
+    try:
+        split(name)
+    except ValueError:
+        raise ValueError(assets.suggest(name, assets.item_paths(), "item")) from None
+    return Block(scene, name, (0, 0, 0))
+
+
+_ITEM_CACHE: dict = {}
+
+
+def extrude(image: np.ndarray, tex: int, flag: int = 0) -> Quads:
+    """An item as the game shows it in the hand: its picture with one pixel of thickness. One block wide, centred, facing south."""
+    h, w = image.shape[:2]
+    on = image[..., 3] > 100
+    d = 0.5 / 16
+    p, uv = [], []
+    for z, x0, x1, u0, u1 in ((d, -0.5, 0.5, 0, w), (-d, 0.5, -0.5, w, 0)):
+        p.append(((x0, -0.5, z), (x1, -0.5, z), (x1, 0.5, z), (x0, 0.5, z)))
+        uv.append(((u0, h), (u1, h), (u1, 0), (u0, 0)))
+    for y, x in zip(*np.nonzero(on), strict=True):
+        a, b, top, low = x / w - 0.5, (x + 1) / w - 0.5, 0.5 - y / h, 0.5 - (y + 1) / h
+        c = ((x + 0.3, y + 0.7), (x + 0.7, y + 0.7), (x + 0.7, y + 0.3), (x + 0.3, y + 0.3))
+        if y == 0 or not on[y - 1, x]:
+            p.append(((a, top, d), (b, top, d), (b, top, -d), (a, top, -d)))
+            uv.append(c)
+        if y == h - 1 or not on[y + 1, x]:
+            p.append(((a, low, -d), (b, low, -d), (b, low, d), (a, low, d)))
+            uv.append(c)
+        if x == 0 or not on[y, x - 1]:
+            p.append(((a, low, -d), (a, low, d), (a, top, d), (a, top, -d)))
+            uv.append(c)
+        if x == w - 1 or not on[y, x + 1]:
+            p.append(((b, low, d), (b, low, -d), (b, top, -d), (b, top, d)))
+            uv.append(c)
+    return Quads.make(np.array(p), np.array(uv), tex, flag=CUTOUT | flag)
+
+
+class Item(Thing):
+    """An item that floats, turns and can be collected."""
+
+    def __init__(self, scene: Scene, name: str, pos, *, scale: float = 1.0, turning: float = 60.0, bob: float = 0.08, face=0.0, shine: bool = False) -> None:
+        self.name = name
+        im = assets.item(name)
+        self.tex = scene.textures.add(("item", name), im)
+        key = (name, shine)
+        if key not in _ITEM_CACHE:
+            _ITEM_CACHE[key] = extrude(im, 0, GLOW if shine else 0)
+        self.shape = _ITEM_CACHE[key]
+        super().__init__(scene, pos, face=face, scale=scale)
+        self.turning, self.bob = turning, bob
+
+    def centre(self, t: float) -> np.ndarray:
+        return self.pos(t) + (0, 0.5 * self.size(t), 0)
+
+    def collect(self, by: Thing, at=0.0, seconds: float = 0.25):
+        """Flies to who picks it up."""
+        t = self.scene.time(at)
+        self.move(tuple(by.pos(t) + (0, by.height * 0.4, 0)), t, seconds, "in")
+        self.shown.append((t + seconds, False))
+        self.scene.sound("random.pop", t + seconds * 0.8, 0.5, 1.5, where=by)
+        return self
+
+    def quads(self, t: float, tx: Textures) -> Quads:
+        m = self.matrix(t)
+        a = math.radians(self.turning * t)
+        r = np.eye(4)
+        r[0, 0] = r[2, 2] = math.cos(a)
+        r[0, 2], r[2, 0] = math.sin(a), -math.sin(a)
+        r[1, 3] = 0.5 + self.bob * (1 + math.sin(t * 2.6))
+        return self.lit(self.shape.with_(tex=self.tex).moved(m @ r), t)
+
+    def held_quads(self, m: np.ndarray, tx: Textures, model: Model, bone: str) -> Quads:
+        px, py, pz = model.pivot[bone] / 16
+        if bone == "rightitem":
+            hand = np.array([px, py, pz - 0.06])
+        else:
+            hand = np.array([px + (0.06 if bone == "rightarm" else 0), py - 0.62, pz - 0.1])
+        tool = self.name.endswith(("sword", "pickaxe", "axe", "shovel", "hoe", "stick", "rod", "bow", "trident", "mace", "bone"))
+        k = 0.85 if tool else 0.5
+        # the picture goes from its low left corner (the handle) to its top right one: on edge, handle in the fist, pointing ahead
+        a = math.radians(-45 if tool else 0)
+        z = np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1.0]])
+        y = np.array([[0, 0, 1.0], [0, 1, 0], [-1, 0, 0]])
+        b = math.radians(-100 if tool else -20)                                # the horizontal tip goes forward and a bit up
+        x = np.array([[1, 0, 0], [0, math.cos(b), -math.sin(b)], [0, math.sin(b), math.cos(b)]])
+        r = np.eye(4)
+        up = np.array([[0, -1.0, 0], [1, 0, 0], [0, 0, 1]])
+        r[:3, :3] = (x @ y @ (up if tool else np.eye(3)) @ z) * k
+        grip = np.array([-0.36, -0.36, 0.0]) if tool else np.array([0.0, -0.3, 0.0])
+        r[:3, 3] = hand - r[:3, :3] @ grip
+        return self.shape.with_(tex=self.tex).moved(m @ r)
+
+
+class Block(Thing):
+    """A block that is not part of the world: it falls, flies, turns, grows. Its position is the centre of its base."""
+
+    def __init__(self, scene: Scene, name: str, pos, *, scale: float = 1.0, face=0.0, turning: float = 0.0) -> None:
+        self.name = name
+        self.shape = scene.block_shape(name)
+        super().__init__(scene, pos, face=face, scale=scale)
+        self.turning = turning
+        self.primed: list[tuple[float, float]] = []
+
+    def fall(self, at=0.0, height: float = 8.0, seconds: float | None = None, sound: bool = True):
+        """Drops from above onto its place, with weight."""
+        t = self.scene.time(at)
+        x, y, z = self.path(t)
+        sec = seconds or math.sqrt(2 * height / 32)
+        self.shown += [(-1e9, False), (t, True)]
+        self.path.to((x, y + height, z), t - 1e-3, 0)
+        self.path.to((x, y, z), t, sec, "in")
+        if sound:
+            self.scene.sound(f"dig.{sound_of(self.name)}", t + sec, 1.0, 0.8, where=self)
+            self.scene.burst("poof", (x, y + 0.1, z), t + sec, count=12, spread=0.45, size=0.7)
+        return self
+
+    def light_fuse(self, at=0.0, seconds: float = 2.5, sound: bool = True):
+        """TNT about to go off: it blinks. Then call scene.explode."""
+        t = self.scene.time(at)
+        self.primed.append((t, t + seconds))
+        if sound:
+            self.scene.sound("random.fuse", t, 1.0, where=self)
+        return self
+
+    def quads(self, t: float, tx: Textures) -> Quads:
+        r = np.eye(4)
+        if self.turning:
+            a = math.radians(self.turning * t)
+            r[0, 0] = r[2, 2] = math.cos(a)
+            r[0, 2], r[2, 0] = math.sin(a), -math.sin(a)
+        c = np.eye(4)
+        c[:3, 3] = (-0.5, 0, -0.5)
+        q = self.lit(self.shape.moved(self.matrix(t) @ r @ c), t)
+        for a, b in self.primed:
+            if a <= t < b and int((t - a) * 5) % 2 == 0:
+                q = q.with_(over=(1, 1, 1, 0.7))
+        return q
+
+    def held_quads(self, m: np.ndarray, tx: Textures, model: Model, bone: str) -> Quads:
+        px, py, pz = model.pivot[bone] / 16
+        r = np.eye(4)
+        a = math.radians(45)
+        r[:3, :3] = np.array([[math.cos(a), 0, math.sin(a)], [0, 1, 0], [-math.sin(a), 0, math.cos(a)]]) * 0.38
+        r[:3, 3] = np.array([px, py - (0 if bone == "rightitem" else 0.62), pz - 0.22]) - r[:3, :3] @ np.array([0.5, 0.5, 0.5])
+        return self.shape.moved(m @ r)
+
+
+class Picture(Thing):
+    """An image standing in the world, such as a logo or a screenshot: `height` blocks tall, seen from both sides."""
+
+    def __init__(self, scene: Scene, image, pos, *, height: float = 2.0, face="camera", scale: float = 1.0, glow: bool = True) -> None:
+        im = np.asarray(image)
+        self.height = height
+        super().__init__(scene, pos, face=face, scale=scale)
+        w = height * im.shape[1] / im.shape[0]
+        tex = scene.textures.add(("picture", id(image)), im)
+        h, k = im.shape[:2]
+        self.shape = Quads.make(((w / 2, 0, 0), (-w / 2, 0, 0), (-w / 2, height, 0), (w / 2, height, 0)), ((0, h), (k, h), (k, 0), (0, 0)), tex, flag=CUTOUT | TWOSIDED | (GLOW if glow else 0),
+                                tint=(0.55, 0.55, 0.55, 1) if glow else (1, 1, 1, 1))
+
+    def quads(self, t: float, tx: Textures) -> Quads:
+        return self.lit(self.shape.moved(self.matrix(t)), t)

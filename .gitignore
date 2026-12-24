@@ -1,0 +1,23 @@
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+# videos, recordings and the files of the game never go in the repository
+*.mp4
+*.mov
+*.webm
+*.mkv
+*.wav
+*.mp3
+*.m4a
+*.ogg
+*.opus
+*.flac
+*.fsb
+bedrock-samples/
+resource_pack/
+assets/
+!minecraftframes/assets.py
