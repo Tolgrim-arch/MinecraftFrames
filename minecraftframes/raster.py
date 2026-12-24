@@ -567,8 +567,8 @@ class Engine:
         return M
 
     def draw(self, still: Quads, moving: Quads, textures: Textures, sky: Sky, *, eye, basis: np.ndarray, fov: float, t: float = 0.0, still_key=None,
-             shadow_centre=(0, 0, 0), shadow_radius: float = 40.0, sky_images=None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """(linear picture (H, W, 3), projection matrix, depth). fov: vertical, degrees."""
+             shadow_centre=(0, 0, 0), shadow_radius: float = 40.0, sky_images=None, seen=None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """(linear picture (H, W, 3), projection matrix, depth). fov: vertical, degrees. seen: which of the still quads are drawn; the others only make shadow."""
         w, h = self.W * self.s, self.H * self.s
         pix, tab = textures.pack(t)
         fy = math.tan(math.radians(fov) / 2)
@@ -590,6 +590,8 @@ class Engine:
                 _shadow(moving.p, moving.uv, moving.tex, moving.flag, pix, tab, SM, self.shadow_size, shadow)
         else:
             shadow = np.zeros((4, 4), np.float32)
+        if seen is not None:
+            still = Quads(*(getattr(still, k)[seen] for k, _, _ in _FIELDS))
         g = Quads.join([still, moving])
         g = Quads(*(np.ascontiguousarray(getattr(g, k)) for k, _, _ in _FIELDS))
         d1, d2 = g.p[:, 2] - g.p[:, 0], g.p[:, 3] - g.p[:, 1]

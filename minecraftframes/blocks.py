@@ -25,7 +25,7 @@ JAVA = {
     "powered_rail": "golden_rail", "melon": "melon_block", "dead_bush": "deadbush", "slime_block": "slime", "oak_door": "wooden_door", "oak_trapdoor": "trapdoor",
     "oak_fence_gate": "fence_gate", "oak_button": "wooden_button", "oak_pressure_plate": "wooden_pressure_plate", "end_stone_bricks": "end_bricks",
     "nether_quartz_ore": "quartz_ore", "snow_block": "snow", "shulker_box": "undyed_shulker_box", "light_gray_glazed_terracotta": "silver_glazed_terracotta",
-    "rooted_dirt": "dirt_with_roots", "nether_portal": "portal", "repeater": "unpowered_repeater", "comparator": "unpowered_comparator",
+    "rooted_dirt": "dirt_with_roots", "nether_portal": "portal", "repeater": "unpowered_repeater", "comparator": "unpowered_comparator", "iron_chain": "chain", "stonecutter": "stonecutter_block",
 }
 WOODS = ("oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak", "poplar", "bamboo", "crimson", "warped")
 LIGHT = {"torch": 14, "soul_torch": 10, "copper_torch": 14, "redstone_torch": 7, "lantern": 15, "soul_lantern": 10, "copper_lantern": 15, "glowstone": 15, "seaLantern": 15, "lava": 15,
@@ -75,7 +75,14 @@ def split(text: str) -> tuple[str, tuple[tuple[str, str], ...]]:
     name = JAVA.get(name, name)
     if name.endswith("_wall_torch") or name == "wall_torch":
         name = name.replace("wall_", "")
-    if name != "air" and name not in table():
+    colour, _, kind = name.rpartition("_")
+    if kind == "bed" and colour:                                               # red_bed, potted_poppy, water_cauldron: names of Java for a state
+        name, states = "bed", tuple(sorted((*states, ("colour", colour))))
+    elif name.startswith("potted_"):
+        name, states = "flower_pot", tuple(sorted((*states, ("plant", split(name.removeprefix("potted_"))[0]))))
+    elif name in ("water_cauldron", "lava_cauldron"):
+        name, states = "cauldron", tuple(sorted({"level": "3", "liquid": colour, **dict(states)}.items()))
+    if name not in ("air", "painting") and name not in table():
         raise ValueError(assets.suggest(name, set(table()) | set(JAVA), "block"))
     return name, states
 
@@ -105,6 +112,8 @@ def texture_path(key: str, variant: int = 0) -> str:
 
 def _faces(name: str) -> list[str]:
     """The texture key of each direction."""
+    if name == "painting":                                                     # it is not a block of the game, but it is hung like one
+        return ["planks_oak"] * 6
     t = table()[name]["textures"]
     if isinstance(t, str):
         return [t] * 6
@@ -162,7 +171,7 @@ class Library:
                 self.models.append(quads)
                 self.solid.append(solid)
                 self.opacity.append(opacity)
-                self.light.append(LIGHT.get(name, 0))
+                self.light.append(_glow(name, dict(states)))
                 self._arrays = None
         self.ids[text] = self.ids[key]
         return self.ids[key]
@@ -180,6 +189,15 @@ class Library:
                 p[i], uv[i], tint[i], meta[i] = a, b, c, d
             self._arrays = (np.array(start), p, uv, tint, meta, np.array(self.solid), np.array(self.opacity, np.int64), np.array(self.light, np.int64))
         return self._arrays
+
+
+def _glow(name: str, st: dict) -> int:
+    """The light it gives, 0..15."""
+    if name == "candle" or name.endswith("_candle"):
+        return 3 * int(st.get("candles", 1)) if st.get("lit") == "true" else 0
+    if name == "cauldron":
+        return 15 if st.get("liquid") == "lava" and st.get("level", "0") != "0" else 0
+    return LIGHT.get(name, 0)
 
 
 # ----------------------------------------------------------------------------- shapes
@@ -249,7 +267,10 @@ def _model(lib: Library, name: str, st: dict) -> tuple[list, bool, int]:
         raise ValueError(f"facing={face}: use north, east, south, west, up or down")
     q = FACING.get(face, 0)
     T = lambda key, v=0: lib.tex(key, v)
+    from minecraftframes import furniture
 
+    if name in furniture.NAMES or name.endswith("_candle"):
+        return furniture.shape(lib, name, st, keys), False, 0
     if name in ("water", "flowing_water"):
         t = T("still_water_grey")
         level = 14.2 if st.get("top", "yes") == "yes" else 16
@@ -273,8 +294,7 @@ def _model(lib: Library, name: str, st: dict) -> tuple[list, bool, int]:
         key = keys[2]
         age = {"wheat": 7, "carrots": 3, "potatoes": 3, "beetroot": 3, "nether_wart": 2, "sweet_berry_bush": 3}.get(name, 0)
         tint = grass if name in GRASS_TINT and name != "reeds" else (1, 1, 1, 1)
-        if name == "short_grass":
-            key = "short_grass"
+        key = {"short_grass": "short_grass", "seagrass": "seagrass_short", "kelp": "kelp_top" if st.get("top") == "true" else "kelp_a"}.get(name, key)
         if name in ("fire", "soul_fire"):
             return cross(T(key), flag=GLOW, wide=1.0, height=1.2), False, 0
         return cross(T(key, int(st.get("age", age))), tint), False, 0
@@ -328,7 +348,7 @@ def _model(lib: Library, name: str, st: dict) -> tuple[list, bool, int]:
         t = T(keys[2])
         links = st.get("links", "") or "nswe"
         f = BLEND | TWOSIDED if "stained" in name else CUTOUT | TWOSIDED
-        out = []
+        out = box(7, 0, 7, 9, 16, 9, t, flag=f) if links == "-" else []
         for d, a in {"n": 0, "e": 1, "s": 2, "w": 3}.items():
             if d in links:
                 out += turn(box(7, 0, 0, 9, 16, 8, t, flag=f, skip=(SOUTH,)), a)
@@ -387,11 +407,9 @@ def _model(lib: Library, name: str, st: dict) -> tuple[list, bool, int]:
     if name == "end_rod":
         t = T(keys[2])
         return box(6, 0, 6, 10, 1, 10, t, uv={k: (2, 2, 6, 6) for k in range(6)}) + box(7, 1, 7, 9, 16, 9, t, uv={**{k: (0, 0, 2, 15) for k in (2, 3, 4, 5)}, UP: (2, 0, 4, 2)}, flag=GLOW), False, 0
-    if name in ("chain", "copper_chain", "lightning_rod"):
+    if name == "lightning_rod":
         t = T(keys[2])
         return cross(t, wide=0.2 * 1.4), False, 0
-    if name == "enchanting_table":
-        return box(0, 0, 0, 16, 12, 16, [T(k) for k in keys]), False, 0
     if name == "end_portal_frame":
         return box(0, 0, 0, 16, 13, 16, [T(k) for k in keys]), False, 0
     if name in ("portal", "end_portal"):
@@ -405,8 +423,6 @@ def _model(lib: Library, name: str, st: dict) -> tuple[list, bool, int]:
         t = [T(k) for k in keys]
         top = [t[0]] * 6
         return turn(box(2, 0, 2, 14, 4, 14, top) + box(4, 4, 3, 12, 5, 13, top) + box(6, 5, 4, 10, 10, 12, top) + box(3, 10, 0, 13, 16, 16, t), q), False, 0
-    if name == "flower_pot":
-        return box(5, 0, 5, 11, 6, 11, T(keys[2])), False, 0
     if name.endswith("_shulker_box") or name == "undyed_shulker_box":
         return box(0, 0, 0, 16, 16, 16, [T(k) for k in keys]), False, 0
     if name in ("glass", "tinted_glass", "slime", "honey_block", "ice", "frosted_ice", "beacon", "mob_spawner", "trial_spawner", "vault", "copper_grate") or name.endswith(("stained_glass", "copper_grate")):

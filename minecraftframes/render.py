@@ -19,7 +19,7 @@ from PIL import Image
 from minecraftframes import font, overlay, sound
 from minecraftframes.actors import Actor, Thing
 from minecraftframes.raster import Engine
-from minecraftframes.scene import Scene, Video, hard
+from minecraftframes.scene import Scene, Video
 from minecraftframes.tools import ffmpeg
 
 QUALITY = {"draft": (0.5, 1, 27, "veryfast"), "final": (1.0, 2, 17, "medium")}     # share of the size, samples, crf, preset
@@ -188,6 +188,30 @@ def light(src: Path, megabytes: float = 6.6) -> Path:
     return out
 
 
+def gifs(folder: str | Path, *, scenes: list[int] | None = None, span: tuple[float, float] | None = None, width: int = 360, fps: int = 12, out: str | Path | None = None, tell=print) -> list[Path]:
+    """Animated GIFs: one of `span`, or one for each scene. They repeat for ever, and have no sound."""
+    v = load(folder)
+    into = Path(out) if out else v.folder / "build"
+    into.mkdir(parents=True, exist_ok=True)
+    if bad := [n for n in scenes or [] if not 1 <= n <= len(v.scenes)]:
+        raise RuntimeError(f"no scene {bad[0]}: the video has {len(v.scenes)}")
+    if span:
+        jobs = [(into / f"{v.name}-{span[0]:g}-{min(span[1], v.duration):g}.gif", span)]
+    else:
+        jobs = [(into / f"{v.name}-{f'{n:02d}'}.gif", (s.start, s.start + s.seconds)) for n, s in enumerate(v.scenes, 1) if not scenes or n in scenes]
+    colours, dither = (200, "bayer:bayer_scale=4") if width >= 300 else (128, "none")      # a small one is for a page with many: it has to weigh little
+    look = f"fps={fps},scale={width}:-2:flags=lanczos,split[a][b];[a]palettegen=max_colors={colours}:stats_mode=full[p];[b][p]paletteuse=dither={dither}:diff_mode=rectangle"
+    with tempfile.TemporaryDirectory(dir=into) as tmp:
+        clip = render(folder, span=(min(a for _, (a, _) in jobs), max(b for _, (_, b) in jobs)), out=Path(tmp) / "clip.mp4", quality="draft", tell=tell)
+        first = min(a for _, (a, _) in jobs)
+        for f, (a, b) in jobs:
+            r = subprocess.run([ffmpeg(), "-v", "error", "-y", "-ss", f"{a - first:.4f}", "-t", f"{min(b, v.duration) - a:.4f}", "-i", str(clip), "-an", "-filter_complex", look, "-loop", "0", str(f)],
+                               capture_output=True, text=True, check=False)
+            if r.returncode:
+                raise RuntimeError(f"ffmpeg failed: {r.stderr[-400:]}")
+    return [f for f, _ in jobs]
+
+
 def _last(log: Path) -> int:
     lines = log.read_text(encoding="utf-8").split()
     return int(lines[-1]) if lines and lines[-1].isdigit() else 0
@@ -273,7 +297,7 @@ def check(v: Video) -> list[Problem]:
                     seen[n] = seen.get(n, False) or _on_screen(s, x, t)
                     _buried(s, x, t, add)
         for n, x in enumerate(s.things):
-            if n in seen and not seen[n]:
+            if n in seen and not seen[n] and not getattr(x, "extra", False):
                 add("warning", f"unseen{n}", 0, f"{_who(x)} is never inside the picture")
         for t in (float(a) for a in times):
             _overlays(s, t, add)
@@ -300,17 +324,19 @@ def _camera(s: Scene, t: float, add) -> None:
         return
     eye, look, *_ = s.camera.view(t, still=True)
     if w._cell(eye) is None:
+        if w.rooms:
+            return
         o, z = w.origin, w.size
         if eye[1] >= o[1] and not (eye[1] > o[1] + z[1] and o[0] <= eye[0] < o[0] + z[0] and o[2] <= eye[2] < o[2] + z[2]):
             add("warning", "outside", t, "the camera is outside the world: its edge may be seen (use a bigger `size`)")
         return
-    if hard(w, eye, t):
+    if w.hides(eye, t):
         add("error", "inside", t, f"the camera is inside a block ({w.get(eye, t)}): move it, or w.set that block to air")
         return
     d = look - eye
     n = float(np.linalg.norm(d))
     for k in np.arange(0.3, max(n - 1.0, 0.3), 0.25):
-        if hard(w, eye + d / n * k, t):
+        if w.hides(eye + d / n * k, t):
             add("warning", "covered", t, f"{w.get(eye + d / n * k, t)} is between the camera and what it looks at")
             break
 
@@ -326,7 +352,8 @@ def _on_screen(s: Scene, x: Thing, t: float) -> bool:
 def _buried(s: Scene, x: Thing, t: float, add) -> None:
     if s.world is None or not isinstance(x, Actor) or x.ride:
         return
-    if hard(s.world, x.pos(t) + (0, min(0.6, x.height * 0.5) * x.size(t), 0), t):
+    p = x.pos(t) + (0, min(0.6, x.height * 0.5) * x.size(t), 0)
+    if s.world.hides(p, t) and not s.world._free(p, t):
         add("error", f"buried{id(x)}", t, f"{_who(x)} is inside {s.world.get(x.pos(t) + (0, 0.5, 0), t)}: change its place, or give (x, z) so that it stands on the ground")
 
 

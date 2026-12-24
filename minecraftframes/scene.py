@@ -18,6 +18,7 @@ import math
 import unicodedata
 from dataclasses import replace
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -27,7 +28,10 @@ from minecraftframes.blocks import Library, linear, sound_of, split, texture_pat
 from minecraftframes.raster import CUTOUT, NOSHADOW, Engine, Quads, Textures, look_at, project
 from minecraftframes.sound import Cue, check_name
 from minecraftframes.voice import Narration
-from minecraftframes.world import World, _soft
+from minecraftframes.world import World
+
+if TYPE_CHECKING:
+    from minecraftframes.stages import Stage
 
 TRANSITIONS = ("cut", "fade", "flash", "blocks", "pixels", "portal", "zoom")
 SHOTS = {"close": (1.5, 0.80), "medium": (2.3, 0.62), "full": (3.3, 0.50), "wide": (4.8, 0.45), "far": (8.5, 0.4)}
@@ -115,7 +119,7 @@ class Camera:
             return 1.0
         n = float(np.linalg.norm(away))
         for d in np.arange(1.0, n, 0.2):
-            if hard(w, look + away / n * d, t):
+            if w.hides(look + away / n * d, t):
                 return float((d - 0.6) / n) if d - 0.6 > n * 0.5 else 1.0
         return 1.0
 
@@ -124,6 +128,8 @@ class Camera:
         w = self.scene.world
         if w is not None:
             floor = self.scene.floor(eye[0], eye[2])
+            if w.rooms and not any((lo <= eye).all() and (eye < hi).all() for lo, hi in w.rooms):
+                floor = min(float(lo[1]) for lo, _ in w.rooms)                 # behind the walls
             if eye[1] < floor + 0.25:
                 eye = np.array([eye[0], floor + 0.25, eye[2]])
         return eye
@@ -218,6 +224,7 @@ class Scene:
         self.grade = dict(video.grade)
         self.rain: list[tuple[str, Channel]] = []
         self.under_water = False
+        self.lamps: str | tuple | None = None
         self.camera = Camera(self)
         self._lib = None
 
@@ -265,6 +272,13 @@ class Scene:
             raise ValueError("scene.world is a World: World.flat(), World.terrain('plains'), World(size, origin)")
         self._world = w
 
+    def stage(self, name: str, *, time=None, life: bool = True, seed: int = 1, **options) -> Stage:
+        """A place ready to film in: village, mine, tunnel, portal, nether, house, house_inside, lab, enchanting, farm, ancient_city, end, river, desert (`minecraftframes stages` tells what each one has).
+        It sets the world, the hour, the light and a first view. time: another hour. life: with its inhabitants. seed: another landscape."""
+        from minecraftframes import stages
+
+        return stages.build(self, name, time=time, life=life, seed=seed, **options)
+
     def floor(self, x: float, z: float) -> float:
         """The top of the ground of a column, with what there was at the beginning."""
         w = self._world
@@ -274,7 +288,7 @@ class Scene:
         cache = w._cache.setdefault("floor", {})
         if k not in cache:
             c = w._cell((x, w.origin[1], z))
-            cache[k] = float(w.top(x, z)) if c else float(w.origin[1])
+            cache[k] = float(w.surface(x, z)) if c else float(w.origin[1])
         return cache[k]
 
     def ground(self, path, t: float) -> float:
@@ -283,7 +297,8 @@ class Scene:
         for dt in (-0.12, -0.06, 0.0, 0.06, 0.12):
             u = max(t + dt, 0.0)
             x, _, z = path(u)
-            out += max(self._height(x + dx, z + dz, u) for dx in (-r, 0, r) for dz in (-r, 0, r)) / 5
+            under = self._height(x, z, u)
+            out += max(h for dx in (-r, 0, r) for dz in (-r, 0, r) if (h := self._height(x + dx, z + dz, u)) <= under + 1.01 or self._world.deck is None) / 5     # more than a step is a wall
         return out
 
     def _height(self, x: float, z: float, t: float) -> float:
@@ -293,7 +308,7 @@ class Scene:
         k = ("t", w.key(t), math.floor(x), math.floor(z))
         cache = w._cache.setdefault("floor", {})
         if k not in cache:
-            cache[k] = float(w.top(x, z, t))
+            cache[k] = float(w.surface(x, z, t))
         return cache[k]
 
     def place_time(self, value, at=None, seconds: float = 0.0) -> Scene:
@@ -402,6 +417,35 @@ class Scene:
             self.sound(f"dig.{sound_of(name)}", end, 1.0, 0.8, where=_mid(pos))
         return self
 
+    def open(self, pos, at=0.0, seconds: float = 0.35, shut: bool = False, sound: bool = True) -> Scene:
+        """Open a chest, a door, a gate or a trapdoor of the world; shut=True closes it."""
+        t, w = self.time(at), self._need_world()
+        pos = tuple(math.floor(v) for v in pos)
+        name = w.get(pos, t)
+        n, st = split(name)
+        chest = n.endswith("chest")
+        if not (chest or n.endswith(("door", "fence_gate"))):
+            raise ValueError(f"{name} in {pos} cannot be opened: it takes a chest, a door, a gate or a trapdoor")
+
+        def put(p, block: str, when: float, **more) -> None:
+            b, old = split(block)
+            keep = {**{k: v for k, v in old if k not in ("open", "lid")}, **more}
+            w.set(p, f"{b}[{','.join(f'{k}={v}' for k, v in keep.items())}]", at=when)
+
+        if chest:                                                              # the lid turns in steps
+            for i in range(1, 6):
+                u = i / 5
+                put(pos, name, t + seconds * u, lid=round(1 - u if shut else u, 2))
+        else:
+            put(pos, name, t, open="false" if shut else "true")
+            if n.endswith("_door"):                                            # both halves
+                other = (pos[0], pos[1] + (-1 if dict(st).get("half") in ("upper", "top") else 1), pos[2])
+                if split(w.get(other, t))[0] == n:
+                    put(other, w.get(other, t), t, open="false" if shut else "true")
+        if sound:
+            self.sound(f"random.{'chest' if chest else 'door_'}{('closed' if chest else 'close') if shut else 'open'}", t, 0.8, where=_mid(pos))
+        return self
+
     def _bits(self, name: str, p, t: float, count: int = 34, power: float = 1.0) -> None:
         n = split(name)[0]
         from minecraftframes.blocks import BIOMES, GRASS_TINT, LEAF_PLAIN, _faces
@@ -460,8 +504,8 @@ class Scene:
 
     # ------------------------------------------------------------------ effects
     def burst(self, kind: str, pos, at=0.0, **more) -> Scene:
-        """Particles: smoke, poof, flame, soul, lava, heart, angry, happy, crit, spark, star, bubble, portal, redstone, note, magic, splash.
-        more: count, spread, seconds (they keep coming), colour (r, g, b), size, speed. pos: a point or an actor."""
+        """Particles: smoke, poof, flame, soul, lava, heart, angry, happy, crit, spark, star, bubble, portal, redstone, note, magic, glyph, spore, splash.
+        more: count, spread, seconds (they keep coming), colour (r, g, b), size, speed, to (a point where they fly). pos: a point or an actor."""
         t = self.time(at)
         self.bursts.append(_Later(kind, pos, t, more) if callable(pos) or isinstance(pos, Thing) else particles.burst(kind, pos, t, **more))
         if kind not in particles.KINDS:
@@ -549,6 +593,8 @@ class Scene:
         if self.sky_colour is not None:
             c = linear(self.sky_colour)
             s = replace(s, zenith=c, horizon=c, fog=c, under=1.0, stars=0.0, clouds=0.0)
+        if self.lamps is not None:                                             # the colour of the light of torches and lanterns: blue for those of souls
+            s = replace(s, torch=tuple(v * 2.4 for v in linear(self.lamps)))
         if self.clouds is not None:
             s = replace(s, clouds=float(self.clouds))
         s = replace(s, shadow=s.shadow * self.shadows)
@@ -591,7 +637,7 @@ class Scene:
         radius = min(max(d * 1.6, 14.0), 48.0)
         centre = eye + basis[2] * min(d, radius)
         img, m, _ = engine.draw(still, moving, self.textures, s, eye=eye, basis=basis, fov=fov, t=t, still_key=self._world.key(t) if self._world else None, shadow_centre=tuple(np.round(centre / 4) * 4),
-                                shadow_radius=radius, sky_images=self.video.sky_images())
+                                shadow_radius=radius, sky_images=self.video.sky_images(), seen=self._world.seen_from(eye, still) if self._world else None)
         self.projection = m
         fl, col = 0.0, (1.0, 1.0, 1.0)
         for a, sec, (r, g, b, k) in self.flashes:
@@ -646,12 +692,6 @@ class Scene:
         m[0, :3], m[1, :3], m[2, :3] = b[0] / (fy * self.video.width / self.video.height), b[1] / fy, b[2]
         m[:, 3] = -m[:, :3] @ eye
         return project(m, p, 1, 1)
-
-
-def hard(w: World, p, t: float) -> bool:
-    """A block that hides what is behind."""
-    n = w.get(p, t)
-    return n != "air" and not _soft(n) and "glass" not in n
 
 
 class _Later:

@@ -19,11 +19,13 @@ python -m minecraftframes new mi-video            # crea projects/mi-video/video
 4. `python -m minecraftframes frame mi-video 4.2 --final`: un instante a tamaño real.
 5. `python -m minecraftframes render mi-video`: borrador (unos 2 s de espera por segundo de video). Con `--final`, 1080x1920 (unos 20 s por segundo con 4 núcleos). Queda en `projects/mi-video/build/`.
 6. `python -m minecraftframes light mi-video`: copia de menos de 7 MB del video final. El conector de Google Drive no acepta archivos más grandes, y solo toma archivos de la carpeta de trabajo (no de `/tmp`). El original pesado se entrega aparte.
+7. `python -m minecraftframes gif mi-video`: un GIF por escena, para un chat, una demostración o un README. `--scene 3`, `--span 3-7.5`, `--width 200 --fps 10` para que pesen poco.
 
 No busques nombres en internet: `assets` los tiene todos. Si un nombre no existe, el error dice los parecidos.
 
 ```bash
 python -m minecraftframes assets mobs zombie      # también blocks, items, sounds, particles, worlds, music, synths
+python -m minecraftframes stages                  # escenarios listos; `stages village` dice y dibuja lo que tiene uno
 python -m minecraftframes look creeper wolf tnt   # fotos, para elegir con los ojos
 python -m minecraftframes bones pig               # huesos para actor.pose()
 python -m minecraftframes times mi-video          # segundos de cada escena y de cada palabra
@@ -51,19 +53,58 @@ s.text("§eUn cerdo", y=0.2)
 - Los métodos devuelven el objeto: `pig.walk((3, 0), at=1).look_at("camera")`.
 - Los colores son `"#RRGGBB"`; dentro de un texto, los códigos del juego: `§c` rojo, `§a` verde, `§e` amarillo, `§b` celeste, `§6` oro, `§d` rosa, `§l` negrita, `§r` normal.
 
+### Escenarios listos
+
+**Antes de construir un lugar, mira si ya existe.** Una línea trae el mundo, su luz, sus sonidos, sus habitantes y tomas ya encuadradas:
+
+```python
+s = v.scene(4)
+p = s.stage("house_inside")                       # también en español: "interior de la casa"
+steve = s.player(p["center"]).walk(p["chest"], at=0.5, seconds=1)    # p["sitio"]: dónde pararse, y hacia dónde se mira
+s.open(p.block("chest"), at=1.8)                  # p.block("nombre"): un bloque con nombre
+p.cast["cat"].look_at(steve)                      # p.cast["nombre"]: sus habitantes
+p.view("wide").push(0.2, seconds=4)               # p.view("toma"): devuelve la cámara
+```
+
+| Escenario | Qué es | Lo propio |
+| --- | --- | --- |
+| `village` | aldea con plaza, pozo, campanario, herrería y mercado | `biome="plains"`, `taiga`, `savanna`, `desert` o `snowy` |
+| `mine` | la entrada de la mina, con rieles y grúa | |
+| `tunnel` | dentro de la mina, donde se pica | `p.block("diamond")`, `gold`, `iron`, `redstone`... |
+| `portal` | portal del Nether en ruinas | `lit=False` y luego `p.light_up(at=1)` |
+| `nether` | lago de lava, fortaleza y ghast | |
+| `house` | la casa por fuera, con jardín | `s.open(p.block("door"), at=1)` |
+| `house_inside` | dormitorio, horno, mesa de crafteo y cofres | |
+| `lab` | laboratorio con criaturas en tubos y pociones | |
+| `enchanting` | mesa de encantamientos rodeada de bibliotecas | |
+| `farm` | granja: vacas, ovejas, cerdos, gallinas y granero | `p.block("pig_gate")` se abre |
+| `ancient_city` | calabozo del Warden | `p.shriek(at=1)`: el chillón suena |
+| `end` | isla del End con torres, cristales y el dragón | `won=True`: sin dragón, con portal y huevo |
+| `river` | río con puente, muelle, barca y peces | la toma `under` es bajo el agua |
+| `desert` | desierto con templo, oasis y esqueleto gigante | |
+
+- `python -m minecraftframes stages lab` da los nombres de sitios, bloques, tomas y habitantes, y una foto de cada toma con los sitios marcados. Úsalo antes de escribir la escena.
+- Todos aceptan `life=False` (sin habitantes), `seed=` y, los de afuera, `time="sunset"`. Lo que se cambie después (`s.weather("rain")`, `s.world.set(...)`) funciona igual que en cualquier mundo.
+- `projects/escenarios/video.py` usa los 14, con una acción en cada uno: copia de ahí.
+- Para añadir uno: una función con `@stage("nombre", "alias")` en `stages/`. Su docstring es lo que dice el comando.
+
 ### Mundo
 
 `World.terrain(tipo, seed=, clear=7)` con tipo plains, forest, birch, taiga, snowy, desert, savanna, cherry, badlands, beach, mushroom, nether, end, superflat. `World.flat(size, "stone")` para fondos limpios.
 
 Antes de que empiece: `w.set((x,y,z), "oak_stairs[facing=east]")`, `w.fill(a, b, bloque, hollow=True)`, `w.tree((x,y,z), "oak")`, `w.mow((x,z), radio)` quita pasto, `w.top(x, z)` da la altura.
 
-Mientras pasa: `s.place(pos, bloque, at)`, `s.break_block(pos, at, seconds=1)` con grietas, `s.explode(pos_o_actor, at, power=3)` y `s.build(pos, capas, letras, at=1, every=0.05)`:
+Para un interior propio, `w.room(a, b)` con las esquinas del aire de adentro: se camina sobre su piso y no sobre su techo, y la cámara puede quedar afuera porque las paredes que estorban no se dibujan. `w.ground(a, b, y)` dice a qué altura se camina donde hay algo encima (un puente, un alero).
+
+Bloques con estado: `chest[facing=south]`, `lectern[facing=south,book=true]`, `cauldron[level=3,liquid=lime]` (o `water`, `lava`), `candle[candles=3,lit=true]`, `lantern[hanging=true]`, `potted_cactus`, `sculk_sensor[active=true]`, `chain[axis=x]`, `painting[art=kebab]`, `red_bed`. Si un nombre no existe, el error dice los que hay.
+
+Mientras pasa: `s.open(pos, at)` abre cofres, puertas, portones y trampillas con su sonido (`shut=True` los cierra), `s.place(pos, bloque, at)`, `s.break_block(pos, at, seconds=1)` con grietas, `s.explode(pos_o_actor, at, power=3)` y `s.build(pos, capas, letras, at=1, every=0.05)`:
 
 ```python
 s.build((-2, 0, -2), ["###\n#.#\n###", "###\n#.#\n###", "###\n###\n###"], {"#": "oak_planks", ".": "air"}, at=0.5)
 ```
 
-`s.place_time("sunset")` (o una hora; con `at` y `seconds` el sol se mueve), `s.dimension = "nether" | "end" | "cave" | "void"`, `s.weather("rain")`, `s.light(pos, "#FF8040", power=3)`, `s.sky_colour = "#101020"`.
+`s.place_time("sunset")` (o una hora; con `at` y `seconds` el sol se mueve), `s.dimension = "nether" | "end" | "cave" | "void"`, `s.weather("rain")`, `s.light(pos, "#FF8040", power=3)`, `s.sky_colour = "#101020"`, `s.lamps = "#58C8D8"` (el color de la luz de antorchas y faroles).
 
 ### Actores
 
@@ -113,7 +154,7 @@ Con `v.scene(say="...")` cada escena dura lo que su frase y salen subtítulos pa
 
 ## Reglas del repositorio
 
-- **Nunca subas los assets de Mojang, ni videos, ni audios.** El `.gitignore` ya los deja fuera. Los assets viven en `~/.cache/minecraftframes` (se cambia con `MCF_CACHE`, o `MCF_ASSETS` para usar una copia propia).
+- **Nunca subas los assets de Mojang, ni videos, ni audios.** Las únicas imágenes en movimiento son los GIF livianos de `docs/`, que muestra el README. El `.gitignore` ya los deja fuera. Los assets viven en `~/.cache/minecraftframes` (se cambia con `MCF_CACHE`, o `MCF_ASSETS` para usar una copia propia).
 - Si algo de la herramienta estorba mientras haces un video, arregla la herramienta antes que esquivarlo en el video.
 - Cada mejora termina en `main`, con `ruff check .` y `pytest` en verde.
 - `projects/origen-creeper/video.py` es el ejemplo a imitar.
@@ -124,7 +165,8 @@ Con `v.scene(say="...")` cada escena dura lo que su frase y salen subtítulos pa
 | --- | --- |
 | `scene.py` | `Video`, `Scene`, `Camera`, transiciones |
 | `actors.py` | criaturas, jugadores, objetos, bloques sueltos |
-| `world.py`, `blocks.py` | mundos y modelos de los bloques |
+| `stages/` | los escenarios listos: `outdoors.py`, `indoors.py`, `depths.py` |
+| `world.py`, `blocks.py`, `furniture.py` | mundos y modelos de los bloques; muebles y otros de forma propia |
 | `mobs.py`, `molang.py`, `dragon.py`, `boats.py` | modelos y animaciones oficiales de las criaturas |
 | `raster.py`, `light.py`, `particles.py` | motor 3D, luz y color, partículas |
 | `overlay.py`, `font.py` | textos e interfaz |

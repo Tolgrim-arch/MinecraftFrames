@@ -10,6 +10,44 @@ Shorts verticales animados con los bloques, criaturas, objetos y sonidos oficial
 - **Sonido completo**: pasos, bloques y voces suenan solos, con música original compuesta a la medida del video.
 - **Pensado para agentes**: un comando revisa el video sin dibujarlo, otro lo muestra entero en una sola imagen, y los errores dicen cómo arreglarlos.
 
+## Escenarios listos para usar
+
+Catorce lugares ya construidos, con su luz, sus sonidos, sus habitantes y sus tomas de cámara. Se piden en una línea:
+
+```python
+s = v.scene(4)
+p = s.stage("village")                            # o "aldea"
+s.player(p["street"]).walk((1.2, 1.8), at=0, seconds=2, then="camera").wave(2.4)
+p.view("wide").push(0.3, seconds=4)
+```
+
+<table>
+<tr>
+<td align="center"><img src="docs/escenarios/village.gif" width="200" alt="Aldea"><br><code>village</code></td>
+<td align="center"><img src="docs/escenarios/mine.gif" width="200" alt="Mina"><br><code>mine</code></td>
+<td align="center"><img src="docs/escenarios/tunnel.gif" width="200" alt="Dentro de la mina"><br><code>tunnel</code></td>
+<td align="center"><img src="docs/escenarios/portal.gif" width="200" alt="Portal del Nether"><br><code>portal</code></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/escenarios/nether.gif" width="200" alt="Nether"><br><code>nether</code></td>
+<td align="center"><img src="docs/escenarios/house.gif" width="200" alt="Casa"><br><code>house</code></td>
+<td align="center"><img src="docs/escenarios/house_inside.gif" width="200" alt="Interior de la casa"><br><code>house_inside</code></td>
+<td align="center"><img src="docs/escenarios/lab.gif" width="200" alt="Laboratorio"><br><code>lab</code></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/escenarios/enchanting.gif" width="200" alt="Encantamientos"><br><code>enchanting</code></td>
+<td align="center"><img src="docs/escenarios/farm.gif" width="200" alt="Granja"><br><code>farm</code></td>
+<td align="center"><img src="docs/escenarios/ancient_city.gif" width="200" alt="Calabozo del Warden"><br><code>ancient_city</code></td>
+<td align="center"><img src="docs/escenarios/end.gif" width="200" alt="End del dragón"><br><code>end</code></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/escenarios/river.gif" width="200" alt="Río"><br><code>river</code></td>
+<td align="center"><img src="docs/escenarios/desert.gif" width="200" alt="Desierto"><br><code>desert</code></td>
+</tr>
+</table>
+
+`python -m minecraftframes stages village` dice qué sitios, bloques, tomas y habitantes tiene cada uno, y los dibuja. Estos GIF salen de [projects/escenarios/video.py](projects/escenarios/video.py).
+
 ## Uso
 
 Necesita Python 3.10 o superior y git.

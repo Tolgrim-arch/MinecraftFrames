@@ -5,7 +5,7 @@ import math
 import numpy as np
 import pytest
 
-from minecraftframes import Video, World, assets, cli, font, molang, overlay, render, sound
+from minecraftframes import Video, World, assets, cli, font, molang, overlay, render, sound, stages
 from minecraftframes.raster import Engine
 
 pytestmark = pytest.mark.skipif(not assets.installed(), reason="run `python -m minecraftframes setup`")
@@ -250,3 +250,79 @@ def test_new_project_works(tmp_path, monkeypatch, capsys):
     assert render.light(b / "mi-video-part.mp4").stat().st_size < 7e6
     assert cli.main(["render", "otro"]) == 1
     assert "mi-video" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------------- stages
+@pytest.mark.parametrize("name", stages.STAGES)
+def test_stages_are_ready_to_film(engine, name):
+    v = Video("t", captions=False)
+    s = v.scene(2)
+    p = s.stage(name)
+    for k, spot in p.spots.items():                                            # one stands on each place, and not inside of something
+        a = s.player(spot)
+        at = a.pos(0)
+        assert s.world._free(at + (0, 0.9, 0), 0), k
+        assert not s.world._free(at - (0, 0.3, 0), 0), k
+        a.vanish(0, poof=False)
+    for k, c in p.blocks.items():
+        assert s.world.get(c) != "air" or name in ("portal", "end"), k         # the portal unlit and the egg that is not there yet
+    assert len(p.views) >= 3
+    for k in p.views:
+        x = Video("t", captions=False).scene(2)
+        x.stage(name).view(k)
+        im = x.render(1.0, engine)
+        assert im.std() > 6, k
+        assert not (im == im[0, 0]).all(), k
+    assert name in stages.tell(name)
+
+
+def test_stages_answer_to_their_names_in_spanish():
+    for said, name in (("aldea", "village"), ("Interior de la casa", "house_inside"), ("calabozo-del-warden", "ancient_city"), ("río", "river"), ("end", "end")):
+        assert stages.find(said) == name
+    with pytest.raises(ValueError, match="village"):
+        stages.find("vilage")
+    s = Video("t").scene(2)
+    p = s.stage("aldea", biome="desert", life=False)
+    assert not p.cast
+    with pytest.raises(ValueError, match="it has"):
+        p["moon"]
+    with pytest.raises(ValueError, match="no option"):
+        s.stage("aldea", colour="red")
+
+
+def test_a_room_is_walked_and_filmed_from_outside():
+    _, s = scene()
+    s.world.fill((-4, 0, -4), (4, 4, 4), "stone", hollow=True).fill((-4, 4, -4), (4, 4, 4), "stone").room((-3, 0, -3), (3, 3, 3))
+    assert s.player((0, 0)).pos(0)[1] == 0                                     # on its floor, not on its roof
+    assert not s.world.hides(np.array([0.5, 2.0, 4.5]))                        # the wall towards the camera
+    q = s.world.mesh(0, s.video.textures)[0]
+    on = s.world.seen_from((0, 2, 12), q)
+    assert on is not None and 0 < on.sum() < len(q)
+
+
+def test_a_chest_opens():
+    _, s = scene(2)
+    s.world.set((0, 0, 0), "chest[facing=south]")
+    before = len(s.cues)
+    s.open((0, 0, 0), at=1)
+    assert len(s.cues) > before
+    e = Engine(120, 200, samples=1, shadow_size=256)
+    s.camera.go((1.5, 2, 4), (0.5, 0.5, 0.5))
+    assert np.abs(s.render(0.5, e).astype(int) - s.render(1.9, e).astype(int)).max() > 30
+
+
+def test_check_leaves_the_inhabitants_alone(tmp_path):
+    (tmp_path / "video.py").write_text('from minecraftframes import Video\nv = Video("t")\ns = v.scene(1)\np = s.stage("farm")\ns.player(p["pigs"])\np.view("pens")\n')
+    assert not render.check(render.load(tmp_path))
+
+
+def test_gif(tmp_path):
+    from PIL import Image
+
+    (tmp_path / "video.py").write_text('from minecraftframes import Video, World\nv = Video("t")\nfor k in ("stone", "dirt"):\n    s = v.scene(0.5)\n    s.world = World.flat(16, k)\n    s.mob("pig", (0, 0)).walk((1, 0), at=0, seconds=0.5)\n')
+    files = render.gifs(tmp_path, width=120, fps=10, tell=lambda *a: None)
+    assert len(files) == 2
+    with Image.open(files[1]) as im:
+        assert im.size[0] == 120 and im.n_frames == 5 and im.info["loop"] == 0
+    with pytest.raises(RuntimeError, match="no scene 9"):
+        render.gifs(tmp_path, scenes=[9])

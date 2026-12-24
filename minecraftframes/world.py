@@ -12,7 +12,7 @@ import numpy as np
 from numba import njit
 
 from minecraftframes.blocks import STEP, Library, linked, split
-from minecraftframes.raster import Quads, Textures
+from minecraftframes.raster import NOSHADOW, Quads, Textures
 
 
 @njit(cache=True)
@@ -65,7 +65,7 @@ def _spread(ids, opacity, light, sky):
 
 
 @njit(cache=True)
-def _mesh(ids, start, mp, muv, mtint, meta, solid, sky, blk, origin, P, UV, L, C, T, F, count_only):
+def _mesh(ids, start, mp, muv, mtint, meta, solid, wet, sky, blk, origin, P, UV, L, C, T, F, count_only):
     X, Y, Z = ids.shape
     n = 0
     tang = np.array([[[1, 0, 0], [0, 0, 1]], [[1, 0, 0], [0, 0, 1]], [[1, 0, 0], [0, 1, 0]], [[1, 0, 0], [0, 1, 0]], [[0, 0, 1], [0, 1, 0]], [[0, 0, 1], [0, 1, 0]]])
@@ -83,7 +83,7 @@ def _mesh(ids, start, mp, muv, mtint, meta, solid, sky, blk, origin, P, UV, L, C
                             continue
                         if 0 <= a < X and c < Y and 0 <= d < Z:
                             o = ids[a, c, d]
-                            if solid[o] or (o == b and not solid[b]):
+                            if solid[o] or (o == b and not solid[b]) or (wet[o] and wet[b]):      # water goes on behind its plants
                                 continue
                     if count_only:
                         n += 1
@@ -149,7 +149,8 @@ class World:
         self.changes: list[tuple[float, tuple[int, int, int], int]] = []
         self.version = 0
         self._cache: dict = {}
-        self.extent = 1.0
+        self.rooms: list[tuple[np.ndarray, np.ndarray]] = []
+        self.deck: np.ndarray | None = None
 
     # ------------------------------------------------------------------ writing
     def _number(self, block: str) -> int:
@@ -222,13 +223,72 @@ class World:
                     n += 1
         return done
 
+    def room(self, a, b) -> World:
+        """Say that the cells between two corners are the inside of a place: a room, a tunnel, a cave. There one stands on its floor, not on its roof, and the camera may be behind its walls:
+        those between it and the room are not drawn, but they still make shadow."""
+        lo, hi = np.array([min(p, q) for p, q in zip(a, b, strict=True)]), np.array([max(p, q) + 1 for p, q in zip(a, b, strict=True)])
+        self.rooms.append((lo, hi))
+        return self.ground((lo[0], lo[2]), (hi[0] - 1, hi[2] - 1), lo[1])
+
+    def ground(self, a, b, y: float) -> World:
+        """Say at what height one walks between two corners (x, z), when there is something above: the crown of a tree, a bridge, a roof. One stands on what is there, or on the first thing with room above it."""
+        if self.deck is None:
+            self.deck = np.full((self.size[0], self.size[2]), -10000, np.int32)
+        x, z = (sorted((math.floor(a[i]) - self.origin[k], math.floor(b[i]) - self.origin[k])) for i, k in ((0, 0), (1, 2)))
+        self.deck[max(0, x[0]) : max(0, x[1] + 1), max(0, z[0]) : max(0, z[1] + 1)] = math.floor(y)
+        self.version += 1
+        return self
+
+    def hides(self, p, t: float = 0.0) -> bool:
+        """Is there something in this point that covers what is behind? The walls of a room do not: they are seen from inside only."""
+        if self.rooms and not any((lo <= p).all() and (p < hi).all() for lo, hi in self.rooms):
+            return False
+        n = self.get(p, t)
+        return n != "air" and not _soft(n) and "glass" not in n and split(n)[0] != "portal"
+
+    def seen_from(self, eye, quads: Quads) -> np.ndarray | None:
+        """Which quads are drawn for a camera: all but the ones between it and the room that it films from outside."""
+        if not self.rooms:
+            return None
+        eye = np.asarray(eye, float)
+        lo, hi = min(self.rooms, key=lambda r: float(np.linalg.norm(np.maximum(np.maximum(r[0] - eye, eye - r[1]), 0))))
+        if self._cache.get("middle_of") is not quads:
+            self._cache["middle_of"], self._cache["middle"] = quads, quads.p.mean(1)
+        c, on = self._cache["middle"], np.ones(len(quads), bool)
+        for k in range(3):
+            if eye[k] > hi[k]:
+                on &= (c[:, k] <= hi[k] + 1e-3) | (c[:, 1] <= lo[1] + 1e-3) & (k != 1)      # the ground stays: the floor goes on under the camera
+            elif eye[k] < lo[k] and k != 1:
+                on &= (c[:, k] >= lo[k] - 1e-3) | (c[:, 1] <= lo[1] + 1e-3)
+        return None if on.all() else on
+
+    def surface(self, x: float, z: float, t: float = 0.0) -> float:
+        """As `top`, but exact: half a block on a slab, a bit less on a path."""
+        y = self.top(x, z, t)
+        n, st = split(self.get((x, y - 1, z), t))
+        low = 0.5 if n.endswith("_slab") and "double" not in n and dict(st).get("type", "bottom") == "bottom" else LOW.get(n, 0.0)
+        return y - low
+
     def top(self, x: float, z: float, t: float = 0.0) -> int:
         """Height at which something stands on this column. Plants and water do not count."""
+        c = self._cell((x, self.origin[1], z))
+        if c and self.deck is not None and self.deck[c[0], c[2]] > -10000:
+            free = lambda y: self._free((x, y, z), t)
+            y, roof = int(self.deck[c[0], c[2]]), self.origin[1] + self.size[1]
+            while y > self.origin[1] and free(y - 1):                          # somebody dug
+                y -= 1
+            while y < roof and not (free(y) and free(y + 1)):
+                y += 1
+            return y
         for y in range(self.origin[1] + self.size[1] - 1, self.origin[1] - 1, -1):
             b = self.get((x, y, z), t) if self.changes else self.names[self.base[c]] if (c := self._cell((x, y, z))) else "air"
             if b != "air" and not _soft(b):
                 return y + 1
         return self.origin[1]
+
+    def _free(self, p, t: float) -> bool:
+        n = self.get(p, t)
+        return n == "air" or _soft(n) or _open(n)
 
     def tree(self, pos, kind: str = "oak", height: int = 5, seed: int = 0) -> World:
         r = np.random.default_rng(abs(seed + 7919 * int(pos[0]) + 104729 * int(pos[2])))
@@ -287,7 +347,6 @@ class World:
         biome, top, under, tree, trees, plants, amp = KINDS[kind]
         amp = amp if hills is None else hills
         depth = 12
-        w = cls((size, height + depth, size), (-size // 2, -depth, -size // 2), biome)
         g = np.arange(size) - size // 2 + 0.5
         xx, zz = np.meshgrid(g, g, indexing="ij")
         r = np.hypot(xx, zz)
@@ -297,18 +356,13 @@ class World:
             h = np.clip((xx * 0.12) + _noise(size, seed, (18,), (1.0,)), -5, 6) - 1
             ease = np.ones_like(ease)
         h = np.round(np.clip(h * ease, -depth + 5, height - 14)).astype(int)
-        rock = w._number({"nether": "netherrack", "end": "end_stone", "badlands": "hardened_clay", "desert": "sandstone"}.get(kind, "stone"))
-        t, u, water = w._number(top), w._number(under), w._number("water")
-        yy = np.arange(height + depth)[None, :, None] - depth
-        H = h[:, None, :]
-        w.base[(yy < H - 4)] = rock
-        w.base[(yy >= H - 4) & (yy < H - 1)] = u
-        w.base[yy == H - 1] = t
+        w = cls.land(h, top, under, {"nether": "netherrack", "end": "end_stone", "badlands": "hardened_clay", "desert": "sandstone"}.get(kind, "stone"), biome, height=height, depth=depth)
+        yy, H = np.arange(height + depth)[None, :, None] - depth, h[:, None, :]
         if kind == "badlands":
             for i, band in enumerate(("orange_terracotta", "hardened_clay", "yellow_terracotta", "red_terracotta", "white_terracotta", "brown_terracotta")):
                 w.base[(yy < H - 1) & ((yy + 30) % 6 == i)] = w._number(band)
         if kind == "beach":
-            w.base[(yy >= H) & (yy < -1)] = water
+            w.base[(yy >= H) & (yy < -1)] = w._number("water")
         w.version += 1
         rng = np.random.default_rng(seed)
         if trees:
@@ -321,6 +375,19 @@ class World:
                 w.tree((x, int(h[x + size // 2, z + size // 2]), z), tree, int(rng.integers(4, 7)), seed)
         if plants:
             _plants(w, plants, seed, kind, clear)
+        return w
+
+    @classmethod
+    def land(cls, heights: np.ndarray, top: str = "grass", under: str = "dirt", rock: str = "stone", biome: str = "plains", *, height: int = 40, depth: int = 12) -> World:
+        """Ground of the heights that you give, one for each column (x, z), with its middle in (0, 0): top, three layers under it, and rock."""
+        h = np.asarray(heights).astype(int)
+        w = cls((h.shape[0], height + depth, h.shape[1]), (-h.shape[0] // 2, -depth, -h.shape[1] // 2), biome)
+        yy, H = np.arange(height + depth)[None, :, None] - depth, h[:, None, :]
+        r, t, u = w._number(rock), w._number(top), w._number(under)
+        w.base[(yy < H - 4)] = r
+        w.base[(yy >= H - 4) & (yy < H - 1)] = u
+        w.base[yy == H - 1] = t
+        w.version += 1
         return w
 
     # ------------------------------------------------------------------ reading
@@ -352,14 +419,38 @@ class World:
         self._links(cells, ids, lib)
         start, mp, muv, mtint, meta, solid, opacity, light = lib.arrays()
         sky, blk = _spread(ids, opacity, light, True), _spread(ids, opacity, light, False)
+        wet = np.array([split(n)[0] in ("water", "flowing_water", "seagrass", "kelp") for n in lib.names])
         o = np.array(self.origin, np.float32)
         none = np.zeros((0, 4, 3), np.float32)
-        n = _mesh(ids, start, mp, muv, mtint, meta, solid, sky, blk, o, none, none[..., :2], none, none[:, 0], np.zeros(0, np.int32), np.zeros(0, np.int32), True)
+        n = _mesh(ids, start, mp, muv, mtint, meta, solid, wet, sky, blk, o, none, none[..., :2], none, none[:, 0], np.zeros(0, np.int32), np.zeros(0, np.int32), True)
         q = Quads(np.empty((n, 4, 3), np.float32), np.empty((n, 4, 2), np.float32), np.empty((n, 4, 3), np.float32), np.empty((n, 4), np.float32), np.zeros((n, 4), np.float32),
                   np.empty(n, np.int32), np.empty(n, np.int32))
-        _mesh(ids, start, mp, muv, mtint, meta, solid, sky, blk, o, q.p, q.uv, q.light, q.tint, q.tex, q.flag, False)
+        _mesh(ids, start, mp, muv, mtint, meta, solid, wet, sky, blk, o, q.p, q.uv, q.light, q.tint, q.tex, q.flag, False)
+        if self.rooms:
+            q = Quads.join([q, self._under_walls(ids, solid, lib, sky, blk)])
         self._cache = {"key": k, "tx": textures, "lib": lib, "out": (q, sky, blk)}
         return self._cache["out"]
+
+    def _under_walls(self, ids, solid, lib: Library, sky, blk) -> Quads:
+        """The floor goes on under the walls of a room, which are not drawn when it is filmed through them."""
+        p, uv, tint, tex, light = [], [], [], [], []
+        o = np.array(self.origin)
+        for lo, hi in self.rooms:
+            a, b = lo - o, hi - o
+            y = int(a[1])
+            for x in range(max(0, a[0] - 3), min(self.size[0], b[0] + 3)):
+                for z in range(max(0, a[2] - 3), min(self.size[2], b[2] + 12)):
+                    if y < 1 or a[0] <= x < b[0] and a[2] <= z < b[2] or not solid[ids[x, y, z]]:
+                        continue
+                    near = (min(max(x, a[0]), b[0] - 1), y, min(max(z, a[2]), b[2] - 1))
+                    for c, t, k, (tx, _, _, face) in lib.models[ids[x, y - 1, z]]:
+                        if face == 1:
+                            p.append(np.array(c) + (x, y - 1, z) + o)
+                            uv.append(t)
+                            tint.append(k)
+                            tex.append(tx)
+                            light.append(((sky[near] / 15, blk[near] / 15, 1.0),) * 4)
+        return Quads.make(p, uv, tex, light=light, tint=tint, flag=NOSHADOW) if p else Quads.empty()
 
     def _links(self, cells: np.ndarray, ids: np.ndarray, lib: Library) -> None:
         """Fences, walls and panes join their neighbours, water and lava know if something is above, and tall plants have two halves."""
@@ -375,7 +466,7 @@ class World:
                             other = parsed[cells[a, y, c]][0]
                             if solid[lib.ids[self.names[cells[a, y, c]]]] or (linked(other) and other.rsplit("_", 1)[-1] == name.rsplit("_", 1)[-1]) or other.endswith("fence_gate"):
                                 links += d
-                    ids[x, y, z] = lib.id(f"{name}[links={links or 'none'}]")
+                    ids[x, y, z] = lib.id(f"{name}[links={links or '-'}]")
             elif name in ("water", "lava") and (cells == n).any():
                 at = cells == n
                 above = np.zeros_like(at)
@@ -409,6 +500,20 @@ def _soft(block: str) -> bool:
 
     n = split(block)[0]
     return n in PLANTS or n in TALL or n in CARPETS or n.endswith(("_sapling", "_carpet")) or n in ("water", "torch", "pink_petals", "wildflowers", "waterlily", "vine")
+
+
+# how much lower than a whole block one stands on them
+LOW = {"grass_path": 1 / 16, "farmland": 1 / 16, "bed": 7 / 16, "chest": 2 / 16, "enchanting_table": 4 / 16, "soul_sand": 2 / 16, "campfire": 9 / 16, "soul_campfire": 9 / 16, "sculk_sensor": 0.5, "sculk_shrieker": 0.5}
+
+
+def _open(block: str) -> bool:
+    """One goes through it, or under it."""
+    n, st = split(block)
+    return n in PASSED or n.endswith(("_door", "_button", "_pressure_plate", "lantern", "candle", "torch", "rail", "_sign", "chain", "bell")) and n != "seaLantern" or n == "pointed_dripstone" or (
+        n.endswith("trapdoor") and dict(st).get("open") == "true") or n.endswith("fence_gate") and dict(st).get("open") == "true"
+
+
+PASSED = {"ladder", "lever", "painting", "redstone_wire", "sculk_vein", "glow_lichen", "portal", "end_rod", "lava", "flowing_water", "tripWire", "light_block", "lightning_rod", "scaffolding", "flower_pot"}
 
 
 def _plants(w: World, share: float, seed: int, kind: str = "plains", clear: float = 0.0) -> None:

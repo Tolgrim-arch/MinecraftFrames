@@ -81,9 +81,10 @@ class Thing:
 
     def __init__(self, scene: Scene, pos, *, face=0.0, scale: float = 1.0, grounded: bool = False) -> None:
         self.scene, self.grounded = scene, grounded
+        face = getattr(pos, "face", "south") if face is None else face         # a place of a stage knows where one looks from it
         pos = tuple(float(v) for v in pos)
         if len(pos) == 2:
-            pos = (pos[0], float(scene.world.top(*pos)) if scene.world else 0.0, pos[1])
+            pos = (pos[0], float(scene.floor(*pos)) if scene.world else 0.0, pos[1])
         if len(pos) != 3:
             raise ValueError(f"a position is (x, z) on the ground or (x, y, z), not {pos}")
         self.path = Channel(pos)
@@ -243,7 +244,7 @@ class Thing:
 class Actor(Thing):
     """A mob or a player."""
 
-    def __init__(self, scene: Scene, kind: str, pos, *, face="south", scale: float = 1.0, variant: str = "default", baby: bool = False, skin: str | None = None, dye: str | tuple | None = None,
+    def __init__(self, scene: Scene, kind: str, pos, *, face=None, scale: float = 1.0, variant: str = "default", baby: bool = False, skin: str | None = None, dye: str | tuple | None = None,
                  profession: str | None = None, biome: str | None = None, level: int | str = 0, markings: str | None = None, armor: str | None = None,
                  saddle: bool = False, ground: bool | None = None) -> None:
         self.kind = resolve(kind)
@@ -314,6 +315,8 @@ class Actor(Thing):
             if d > 1e-3:
                 self.turn(math.degrees(math.atan2(-(b[0] - a[0]), b[2] - a[2])), t, 0.2 if i or t > 0 else 0.0)
             t += sec
+        self._walks = [(a, min(b, begin), k) for a, b, k in self._walks if a < begin]          # what it was going to walk gives way
+        self.scene.steps = [x for x in self.scene.steps if x[1] is not self or x[0] < begin]
         self._walks.append((begin, t, v))
         if steps and self.kind not in FLYERS | SWIMMERS | VEHICLES:
             gap = max(0.24, 1.35 / max(v, 0.5) * 0.62)
@@ -777,8 +780,8 @@ class Block(Thing):
             a = math.radians(self.turning * t)
             r[0, 0] = r[2, 2] = math.cos(a)
             r[0, 2], r[2, 0] = math.sin(a), -math.sin(a)
-        c = np.eye(4)
-        c[:3, 3] = (-0.5, 0, -0.5)
+        c = np.diag([-1.0, 1, -1, 1])                                          # its south side is its front, like the face of a mob
+        c[:3, 3] = (0.5, 0, 0.5)
         q = self.lit(self.shape.moved(self.matrix(t) @ r @ c), t)
         for a, b in self.primed:
             if a <= t < b and int((t - a) * 5) % 2 == 0:

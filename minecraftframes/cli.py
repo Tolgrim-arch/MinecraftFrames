@@ -63,6 +63,9 @@ def _parser() -> argparse.ArgumentParser:
     c = cmd("look", "a picture of mobs, blocks or items, to choose them by eye. Options after a colon: horse:white,markings=whitedots,armor=gold", False)
     c.add_argument("names", nargs="+")
     c.add_argument("--out", default="build/look.png")
+    c = cmd("stages", "places ready to film in. With names: their places, blocks, views and inhabitants, and a picture of each view", False)
+    c.add_argument("names", nargs="*")
+    c.add_argument("--out", default="build/stages.jpg")
     c = cmd("bones", "the bones of a mob, for actor.pose()", False)
     c.add_argument("mob")
     c = cmd("sheet", "many instants of the video in one picture: look at this first")
@@ -82,6 +85,12 @@ def _parser() -> argparse.ArgumentParser:
     c.add_argument("--force", action="store_true", help="also with errors of `check`")
     c = cmd("light", "a copy of the final mp4 under 7 MB, to send it or to save it in Google Drive")
     c.add_argument("--megabytes", type=float, default=6.6)
+    c = cmd("gif", "an animated GIF of a scene or of some seconds, or one for each scene: for a README, a chat or a demonstration")
+    c.add_argument("--scene", type=int, action="append", help="only this scene; it can be repeated")
+    c.add_argument("--span", type=_span, help="one GIF of these seconds, such as 3-7.5")
+    c.add_argument("--width", type=int, default=360)
+    c.add_argument("--fps", type=int, default=12)
+    c.add_argument("--out", help="folder; without it, build/")
     cmd("audio", "only the sound, in build/audio.wav")
     cmd("script", "the text to record, scene by scene")
     c = cmd("voice", "take the recording audio/voice.* and cut it by scenes; --test makes a synthetic one")
@@ -239,6 +248,44 @@ def _look(a) -> None:
     print(out)
 
 
+def _stages(a) -> None:
+    from minecraftframes import stages
+
+    if not a.names:
+        for name, e in stages.STAGES.items():
+            print(f"{name}: {e.about.split('. ')[0].rstrip('.')}")
+        print("\nIn a video: place = s.stage('village'). More of one, with its pictures: python -m minecraftframes stages village")
+        return
+    import numpy as np
+    from PIL import Image
+
+    from minecraftframes import Video, overlay
+    from minecraftframes.raster import Engine
+
+    e, cells = Engine(360, 640, samples=2, shadow_size=2048), []
+    for n in a.names:
+        print(stages.tell(n) + "\n")
+        v = Video("stages", captions=False)
+        for i, view in enumerate(stages.build(v.scene(3), n).views):
+            s = v.scene(3) if i else v.scenes[0]
+            p = s.stage(n) if i else stages.build(s, n)
+            p.view(view)
+            im = s.render(1.0, e)
+            c = overlay.Canvas(im)
+            for k, spot in p.spots.items():                                    # where each place is
+                x, y, d = s.on_screen((spot[0], spot[1] if len(spot) == 3 else s.floor(*spot), spot[-1]), 1.0)
+                if 0 < d < 30 and 0.02 < x < 0.9 and 0.05 < y < 0.98:
+                    c.paste(overlay.line_art(f"+{k}", 1, "#FFFF55", outline="#000000"), int(x * 360) - 3, int(y * 640) - 5)
+            c.paste(overlay.line_art(f"{p.name}: {view}", 2, "#FFFFFF", outline="#000000"), 4, 2)
+            cells.append(im)
+    cols = min(len(cells), 4)
+    cells += [np.zeros_like(cells[0])] * (-len(cells) % cols)
+    out = Path(a.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(np.concatenate([np.concatenate(cells[i : i + cols], 1) for i in range(0, len(cells), cols)], 0)).save(out, quality=90)
+    print(out)
+
+
 def _bones(a) -> None:
     from minecraftframes.mobs import Model
     from minecraftframes.raster import Textures
@@ -259,7 +306,7 @@ def _check(p: Path) -> int:
 
 
 def _run(a) -> int:
-    simple = {"setup": _setup, "doctor": _doctor, "new": _new, "assets": _assets, "look": _look, "bones": _bones}
+    simple = {"setup": _setup, "doctor": _doctor, "new": _new, "assets": _assets, "look": _look, "stages": _stages, "bones": _bones}
     if a.command in simple:
         return int(simple[a.command](a) or 0)
     from minecraftframes import render
@@ -279,6 +326,9 @@ def _run(a) -> int:
         v = render.load(p)
         f = render.light(v.folder / "build" / f"{v.name}.mp4", a.megabytes)
         print(f"{f}  ({f.stat().st_size / 1e6:.1f} MB)")
+    elif a.command == "gif":
+        for f in render.gifs(p, scenes=a.scene, span=a.span, width=a.width, fps=a.fps, out=a.out):
+            print(f"{f}  ({f.stat().st_size / 1e6:.1f} MB)")
     elif a.command == "audio":
         v = render.load(p)
         f = v.folder / "build" / "audio.wav"

@@ -57,7 +57,7 @@ def check_name(name: str) -> str:
         return name
     if name.startswith("dig."):                                                # families of blocks without a sound of their own
         return "dig.stone"
-    raise ValueError(assets.suggest(name, definitions(), "sound"))
+    raise ValueError(assets.suggest(name, [n for n in definitions() if _files(n)], "sound"))      # some are named and their file does not come
 
 
 def mob_sound(kind: str, event: str) -> str | None:

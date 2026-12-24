@@ -92,13 +92,15 @@ KINDS = {
     "redstone": {"cells": SMOKE, "life": (0.5, 1.2), "speed": 0.25, "up": 0.2, "size": (0.12, 0.25), "colour": (1.0, 0.03, 0.02), "flag": CUTOUT | GLOW},
     "note": {"cells": _cells(4, [0]), "life": (0.8, 1.2), "speed": 0.3, "up": 1.4, "size": (0.35, 0.45), "colour": (0.35, 1.0, 0.3), "flag": CUTOUT | GLOW},
     "magic": {"cells": _cells(8, range(7, -1, -1)), "life": (0.7, 1.4), "speed": 0.4, "up": 0.7, "size": (0.2, 0.4), "colour": (0.7, 0.3, 1.0), "flag": CUTOUT | GLOW},
+    "glyph": {"cells": _cells(14, range(1, 16)) + _cells(15, range(1, 11)), "life": (1.1, 2.0), "speed": 0.15, "up": 0.0, "size": (0.14, 0.24), "colour": (0.75, 0.7, 1.0), "flag": CUTOUT | GLOW, "by_life": False, "kind": "shrink"},
+    "spore": {"cells": _cells(0, [1, 2]), "life": (3.0, 6.0), "speed": 0.25, "up": 0.05, "size": (0.05, 0.12), "colour": (0.9, 0.25, 0.2), "flag": CUTOUT | GLOW, "by_life": False},
     "splash": {"cells": _cells(1, [3, 4, 5, 6]), "life": (0.4, 0.8), "speed": 1.6, "up": 3.0, "size": (0.15, 0.3), "gravity": 12.0, "by_life": False},
 }
 
 
 def burst(kind: str, pos, at: float, *, count: int = 20, spread: float = 0.4, seconds: float = 0.0, seed: int = 1, colour=None, size: float = 1.0, speed: float = 1.0, floor: float = -1e9,
-          follow=None) -> Burst:
-    """A cloud of particles. seconds: they keep being born during that time (0 = all at once)."""
+          follow=None, to=None) -> Burst:
+    """A cloud of particles. seconds: they keep being born during that time (0 = all at once). spread: a number, or one for each axis. to: they fly to this point."""
     if kind not in KINDS:
         raise ValueError(assets.suggest(kind, KINDS, "particle"))
     k = KINDS[kind]
@@ -107,8 +109,12 @@ def burst(kind: str, pos, at: float, *, count: int = 20, spread: float = 0.4, se
     d /= np.linalg.norm(d, axis=1, keepdims=True) + 1e-9
     v = d * k["speed"] * r.uniform(0.4, 1.0, (count, 1)) * speed
     v[:, 1] += k["up"] * r.uniform(0.6, 1.2, count) * speed
-    return Burst(k.get("kind", kind), at + r.uniform(0, 1, count) * seconds, np.asarray(pos, float) + r.uniform(-1, 1, (count, 3)) * spread, v, r.uniform(*k["life"], count), r.uniform(*k["size"], count) * size,
-                 k["cells"], k.get("gravity", 0.0), k.get("drag", 0.0), tuple(colour or k.get("colour", (1, 1, 1))), k.get("flag", CUTOUT), floor, k.get("by_life", True), follow=follow)
+    life, p = r.uniform(*k["life"], count), np.asarray(pos, float) + r.uniform(-1, 1, (count, 3)) * spread
+    drag = k.get("drag", 0.0) if to is None else 0.0
+    if to is not None:
+        v = (np.asarray(to, float) - p) / life[:, None]
+    return Burst(k.get("kind", kind), at + r.uniform(0, 1, count) * seconds, p, v, life, r.uniform(*k["size"], count) * size,
+                 k["cells"], k.get("gravity", 0.0), drag, tuple(colour or k.get("colour", (1, 1, 1))), k.get("flag", CUTOUT), floor, k.get("by_life", True), follow=follow)
 
 
 def bits(image_path: str, pos, at: float, *, count: int = 30, tint=(1, 1, 1), seed: int = 1, power: float = 1.0, floor: float = -1e9) -> Burst:
