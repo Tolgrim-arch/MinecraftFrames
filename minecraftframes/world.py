@@ -316,6 +316,12 @@ class World:
         self.fill((x, y, z), (x, y + height - 1, z), log)
         return self
 
+    def plant(self, share: float = 0.3, *, kind: str = "plains", seed: int = 1, clear: float = 0.0) -> World:
+        """More grass and flowers, on a share of the cells. kind: those of which landscape. clear: radius around (0, 0) that stays almost without them."""
+        _plants(self, share, seed, kind, clear)
+        self.version += 1
+        return self
+
     def mow(self, pos=(0, 0), radius: float = 6.0) -> World:
         """Take away grass and flowers around (x, z), so that nothing covers what is filmed there."""
         x0, z0 = float(pos[0]), float(pos[-1])

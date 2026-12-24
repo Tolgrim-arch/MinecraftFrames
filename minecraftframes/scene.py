@@ -33,6 +33,7 @@ from minecraftframes.world import World
 if TYPE_CHECKING:
     from minecraftframes.stages import Stage
 
+STYLES = ("tempera",)
 TRANSITIONS = ("cut", "fade", "flash", "blocks", "pixels", "portal", "zoom")
 SHOTS = {"close": (1.5, 0.80), "medium": (2.3, 0.62), "full": (3.3, 0.50), "wide": (4.8, 0.45), "far": (8.5, 0.4)}
 
@@ -348,9 +349,16 @@ class Scene:
         self.things.append(thing)
         return thing
 
+    def _cast(self) -> type[Actor]:
+        if not self.video.style:
+            return Actor
+        from minecraftframes.tempera import Performer
+
+        return Performer
+
     def mob(self, kind: str, pos=(0, 0), **look) -> Actor:
         """A mob: "creeper", "pig", "villager"... pos: (x, z) on the ground, or (x, y, z). look: face, scale, variant, baby, dye (sheep), profession (villager), skin (player)."""
-        return self._add(Actor(self, kind, pos, **look))
+        return self._add(self._cast()(self, kind, pos, **look))
 
     def player(self, pos=(0, 0), skin: str | None = None, **look) -> Actor:
         """Steve, or the skin of a PNG file. look: variant="alex" for the thin arms."""
@@ -358,10 +366,14 @@ class Scene:
             skin = str(self.video.folder / skin)
         if skin and not Path(skin).is_file():
             raise ValueError(f"no skin file {skin!r}: it is the 64x64 PNG of the player")
-        return self._add(Actor(self, "player", pos, skin=skin, **look))
+        if skin:
+            look["skin"] = skin
+        return self._add(self._cast()(self, "player", pos, **look))
 
     def item(self, name: str, pos=(0, 0), **look) -> Item:
         """An item that floats and turns: "diamond", "diamond_sword", "golden_apple"... look: scale, turning (degrees a second), bob, shine."""
+        if self.video.style:
+            raise ValueError(f"the style {self.video.style} has no items yet")
         return self._add(Item(self, name, pos, **look))
 
     def block(self, name: str, pos=(0, 0), **look) -> Block:
@@ -448,6 +460,12 @@ class Scene:
 
     def _bits(self, name: str, p, t: float, count: int = 34, power: float = 1.0) -> None:
         n = split(name)[0]
+        if self.video.style:                                                   # pieces of its own paint
+            lib = self._lib or Library(self.textures)
+            tex = lib.models[lib.id(name)][0][3][0]
+            key = next(k for k, i in self.textures.names.items() if i == tex)
+            self.bursts.append(particles.bits((key, None), p, t, count=count, power=power, floor=self.floor(p[0], p[2]) if self._world else -1e9))
+            return
         from minecraftframes.blocks import BIOMES, GRASS_TINT, LEAF_PLAIN, _faces
 
         path = texture_path(_faces(n)[0 if n == "grass" else 2])
@@ -586,6 +604,10 @@ class Scene:
 
     def sky(self, t: float, eye) -> light.Sky:
         s = light.sky(self.hour(t), dimension=self.dimension, fog=self.fog, sun_from=self.sun_from)
+        if self.video.style:
+            from minecraftframes import tempera
+
+            s = tempera.sky(s)
         wet = max((ch(t) for k, ch in self.rain), default=0.0)
         if wet > 0:
             g = lambda c, k: tuple(a + (sum(c) / 3 * 0.75 - a) * k for a in c)
@@ -616,7 +638,7 @@ class Scene:
                 b = b.make()
             parts.append(b.quads(t, self.textures, right, up))
         for a, b, pos in self.cracks:
-            if a <= t < b:
+            if a <= t < b and not self.video.style:
                 n = min(9, int((t - a) / (b - a) * 10))
                 tex = self.textures.add(("crack", n), assets.image(f"textures/environment/destroy_stage_{n}"))
                 from minecraftframes.blocks import box
@@ -727,10 +749,11 @@ def _sound_names() -> dict:
 
 class Video:
     """name: of the project. music: a style (engine, arcade, curious, tension), a file, a Song or None. captions: False, or options of `overlay.captions`.
-    size: 1080x1920 unless you say so. grade: exposure, contrast, saturation, vignette, bloom."""
+    size: 1080x1920 unless you say so. grade: exposure, contrast, saturation, vignette, bloom.
+    style: None is the look of the game; "tempera" is another one, of flat paint and with a cast of its own (`tempera.py`)."""
 
     def __init__(self, name: str = "video", *, fps: int = 30, size: tuple[int, int] = (1080, 1920), music=None, bpm: float | None = None, music_level: float = 0.5, music_parts: list | None = None,
-                 captions=True, language: str = "es", grade: dict | None = None) -> None:
+                 captions=True, language: str = "es", grade: dict | None = None, style: str | None = None) -> None:
         import inspect
 
         self.name, self.fps, (self.width, self.height) = name, fps, size
@@ -738,10 +761,17 @@ class Video:
         self.bpm = bpm or (_TEMPO.get(music, 112) if isinstance(music, str) and music in _TEMPO else None)
         if self.bpm:                                                           # a bar lasts whole frames, so that hits and pictures never drift apart
             self.bpm = 240 * fps / round(240 / self.bpm * fps)
-        self.grade = grade or {}
+        if style not in (None, *STYLES):
+            raise ValueError(f"no style {style!r}: use {', '.join(STYLES)}, or None for the look of the game")
+        self.style, self.grade = style, grade or {}
         caller = next((f.filename for f in inspect.stack()[1:] if Path(f.filename).name == "video.py"), None)
         self.folder = Path(caller).resolve().parent if caller else None
         self.textures = Textures()
+        if style:
+            from minecraftframes import tempera
+
+            tempera.dress(self.textures)
+            self.grade = {**tempera.GRADE, **self.grade}
         self.scenes: list[Scene] = []
         self.script: list[str] = []
         self.narration = Narration(self.folder)
@@ -804,6 +834,10 @@ class Video:
         return cache[key]
 
     def sky_images(self):
+        if self._sky is None and self.style:
+            from minecraftframes import tempera
+
+            self._sky = tempera.sky_images()
         if self._sky is None:
             moon = assets.image("textures/environment/moon_phases")
             self._sky = (np.ascontiguousarray(assets.image("textures/environment/clouds")), np.ascontiguousarray(assets.image("textures/environment/sun")),

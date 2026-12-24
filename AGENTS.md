@@ -144,6 +144,16 @@ Con `v.scene(say="...")` cada escena dura lo que su frase y salen subtítulos pa
 
 `v.scene(beats=8)` corta en el compás y `at=s.beat(4)` cae en el cuarto pulso. Un compás son 4 pulsos.
 
+### Otro estilo: Témpera (muestra)
+
+`Video("x", style="tempera")` cambia todo el video a un estilo propio: pintura lisa, luz cálida, hierba y hojas con volumen, y animación con anticipación, rebote e inercia. Sin `style`, todo sigue como siempre.
+
+- Es pequeño a propósito: `tempera.py` dice en `BLOCKS` y `CAST` lo que tiene, y otro nombre da un error que lo recuerda. Aún no tiene objetos, ni los escenarios de `s.stage`.
+- Personajes propios: `nilo` (el de `s.player()`) y `brisal`, que vuela. No añadas aquí texturas ni criaturas del juego, ni de packs de otros: se dibujan en `tempera.py`.
+- `brisal.fly((x, y, z), (x, y, z), at=0, seconds=4)` sigue una curva; `nilo.leap(brisal, at=2)` salta a su lomo y lo monta.
+- `World.plant(0.4)` llena de hierba y flores cualquier mundo, también en el estilo del juego.
+- `projects/muestra-tempera/video.py` es el ejemplo.
+
 ## Lo que hace bueno un short
 
 - El primer segundo ya muestra lo más raro o lo más fuerte, con un texto grande. Nada de presentaciones.
@@ -168,6 +178,7 @@ Con `v.scene(say="...")` cada escena dura lo que su frase y salen subtítulos pa
 | `stages/` | los escenarios listos: `outdoors.py`, `indoors.py`, `depths.py` |
 | `world.py`, `blocks.py`, `furniture.py` | mundos y modelos de los bloques; muebles y otros de forma propia |
 | `mobs.py`, `molang.py`, `dragon.py`, `boats.py` | modelos y animaciones oficiales de las criaturas |
+| `tempera.py` | el estilo Témpera: pintura, luz, personajes y movimiento |
 | `raster.py`, `light.py`, `particles.py` | motor 3D, luz y color, partículas |
 | `overlay.py`, `font.py` | textos e interfaz |
 | `sound.py`, `fsb.py`, `voice.py`, `align.py`, `music/` | mezcla, sonidos del juego, voz y música |
