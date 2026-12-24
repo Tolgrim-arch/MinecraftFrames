@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import difflib
+import re
+import shutil
 import sys
 from pathlib import Path
+
+from minecraftframes.tools import ROOT
 
 START = '''"""{title}: what this video tells, in one line."""
 
@@ -37,13 +42,40 @@ steve.hurt(at="explota", by=creeper)
 def _span(text: str) -> tuple[float, float]:
     a, sep, b = text.partition("-")
     try:
-        return float(a), float(b) if sep and b else 1e9
+        out = float(a), float(b) if sep and b else 1e9
     except ValueError:
         raise argparse.ArgumentTypeError(f"{text!r}: two seconds, such as 3-7.5") from None
+    if out[1] <= out[0]:
+        raise argparse.ArgumentTypeError(f"{text!r}: the second one has to be later, such as 3-7.5")
+    return out
+
+
+KINDS = ("blocks", "mobs", "items", "sounds", "particles", "music", "worlds", "synths", "stages")
+
+
+def _kind(text: str) -> str:
+    return f"{text}s" if f"{text}s" in KINDS else text
+
+
+class _Parser(argparse.ArgumentParser):
+    """An error of the command line that says the right word."""
+
+    def error(self, message: str):
+        if m := re.search(r"invalid choice: '([^']*)' \(choose from (.*)\)", message):
+            options = re.findall(r"[\w-]+", m[2])
+            near = difflib.get_close_matches(m[1], options, 2, 0.5)
+            message = f"no {m[1]!r}: " + (f"did you mean {' or '.join(near)}?" if near else f"there are {', '.join(options)}")
+        elif self.prog.count(" "):
+            message += f"\n{self.format_usage().strip()}"
+        self.exit(2, f"error: {message}\nHelp: python -m {self.prog} --help\n")
 
 
 def _parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="minecraftframes", description="Animated vertical shorts with the real blocks, mobs and sounds of Minecraft.")
+    from minecraftframes import __version__
+
+    p = _Parser(prog="minecraftframes", description="Animated vertical shorts with the real blocks, mobs and sounds of Minecraft.",
+                epilog="A video, step by step: new, (edit video.py), check, sheet and look at it, render, render --final. The guide is AGENTS.md.")
+    p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="command", required=True, metavar="command")
 
     def cmd(name: str, about: str, folder: bool = True) -> argparse.ArgumentParser:
@@ -52,13 +84,16 @@ def _parser() -> argparse.ArgumentParser:
             c.add_argument("project", help="folder of the project, or just its name inside projects/")
         return c
 
-    c = cmd("setup", "install what is missing and download the official assets", False)
+    cmd("help", "this", False)
+    c = cmd("setup", "install what is missing (in .venv, if no environment is active) and download the official assets", False)
     c.add_argument("--no-voice", action="store_true", help="without edge-tts, the test voice")
     cmd("doctor", "what is ready and what is missing", False)
     c = cmd("new", "create a project that already works", False)
     c.add_argument("project")
+    c = cmd("api", "what can be written in video.py: all of it, or the options of some, such as `api walk text camera.shot`", False)
+    c.add_argument("names", nargs="*")
     c = cmd("assets", "find names: blocks, mobs, items, sounds, particles, music, worlds", False)
-    c.add_argument("what", choices=("install", "blocks", "mobs", "items", "sounds", "particles", "music", "worlds", "synths"))
+    c.add_argument("what", type=_kind, choices=("install", *KINDS))
     c.add_argument("word", nargs="*", help="only those that contain every word")
     c = cmd("look", "a picture of mobs, blocks or items, to choose them by eye. Options after a colon: horse:white,markings=whitedots,armor=gold", False)
     c.add_argument("names", nargs="+")
@@ -68,6 +103,8 @@ def _parser() -> argparse.ArgumentParser:
     c.add_argument("--out", default="build/stages.jpg")
     c = cmd("bones", "the bones of a mob, for actor.pose()", False)
     c.add_argument("mob")
+    c = cmd("skills", "for whoever changes the skills of this repository: copy .agents/skills to .claude/skills", False)
+    c.add_argument("--check", action="store_true", help="only tell if they differ")
     c = cmd("sheet", "many instants of the video in one picture: look at this first")
     c.add_argument("--count", type=int, default=12)
     c.add_argument("--scene", type=int)
@@ -99,26 +136,41 @@ def _parser() -> argparse.ArgumentParser:
     return p
 
 
+def _home() -> Path:
+    """The folder that has `projects/`: this one or one above it, and else the repository if we are inside of it."""
+    here = Path.cwd()
+    for p in (here, *here.parents):
+        if any((p / "projects").glob("*/video.py")):
+            return p
+    return ROOT if ROOT in here.parents else here
+
+
 def _project(name: str) -> Path:
-    for p in (Path(name), Path("projects") / name):
+    places = list(dict.fromkeys([_home() / "projects", ROOT / "projects"]))
+    for p in (Path(name), *(x / name for x in places)):
         if p.suffix == ".py" and p.is_file():
             return p.parent
         if (p / "video.py").is_file():
             return p
-    known = sorted(f.parent.name for f in Path("projects").glob("*/video.py"))
-    raise RuntimeError(f"no project {name!r}" + (f": there are {', '.join(known)}" if known else ": create it with `python -m minecraftframes new " + name + "`"))
+    known = sorted({f.parent.name for x in places for f in x.glob("*/video.py")})
+    near = difflib.get_close_matches(name, known, 1, 0.6)
+    raise RuntimeError(f"no project {name!r}: " + (f"did you mean {near[0]}? " if near else "") + (f"there are {', '.join(known)}. " if known else "") + f"To create it: python -m minecraftframes new {name}")
 
 
 def _setup(a) -> None:
     import importlib.util
     import subprocess
 
-    from minecraftframes import assets
+    from minecraftframes import assets, bootstrap
     from minecraftframes.tools import ffmpeg
 
+    if lost := bootstrap.missing():                                            # by the command `minecraftframes`, which does not pass by __main__
+        raise RuntimeError(f"{', '.join(lost)} missing: run `python -m minecraftframes setup`")
     if not a.no_voice and importlib.util.find_spec("edge_tts") is None:
         r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "edge-tts"], check=False)
         print("test voice: installed" if r.returncode == 0 else "test voice: could not be installed (it is optional)")
+    if not assets.installed():
+        print("downloading the official assets (about 270 MB, only this time)", flush=True)
     print("assets:", assets.install())
     print("ffmpeg:", ffmpeg())
     print("ready. Next: python -m minecraftframes new my-video")
@@ -128,12 +180,12 @@ def _doctor(_a) -> int:
     import importlib.util
     import os
 
-    from minecraftframes import assets
+    from minecraftframes import assets, bootstrap
     from minecraftframes.tools import ffmpeg
 
     bad = 0
     print(f"python {sys.version.split()[0]}, {os.cpu_count()} processors")
-    for m in ("numpy", "numba", "PIL", "imageio_ffmpeg"):
+    for m in bootstrap.NEEDS:
         ok = importlib.util.find_spec(m) is not None
         bad += not ok
         print(f"{'ok     ' if ok else 'MISSING'} {m}")
@@ -152,17 +204,18 @@ def _doctor(_a) -> int:
 
 
 def _new(a) -> None:
-    import re
+    import unicodedata
 
     name = a.project.strip("/").split("/")[-1]
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name):
-        raise RuntimeError(f"{name!r}: a name has small letters, numbers and hyphens, such as creeper-origin")
-    f = Path("projects") / name / "video.py"
+        plain = unicodedata.normalize("NFD", name.lower()).encode("ascii", "ignore").decode()
+        raise RuntimeError(f"{name!r}: a name has small letters, numbers and hyphens, such as {re.sub(r'[^a-z0-9]+', '-', plain).strip('-') or 'creeper-origin'}")
+    f = _home() / "projects" / name / "video.py"
     if f.exists():
         raise RuntimeError(f"{f} already exists")
     (f.parent / "audio").mkdir(parents=True, exist_ok=True)
     f.write_text(START.format(name=name, title=name.replace("-", " ")), encoding="utf-8")
-    print(f"{f}\nNext: edit it, then `python -m minecraftframes sheet {name}` and look at the picture")
+    print(f"{f}\nNext: edit it, then `python -m minecraftframes check {name}`, `python -m minecraftframes sheet {name}`, and look at the picture")
 
 
 def _assets(a) -> None:
@@ -170,6 +223,11 @@ def _assets(a) -> None:
 
     if a.what == "install":
         print(assets.install())
+        return
+    if a.what == "stages":
+        from minecraftframes.stages import STAGES
+
+        print("\n".join(k for k in STAGES if all(w.lower() in k for w in a.word)) or assets.suggest("_".join(a.word), STAGES, "stage"))
         return
     if a.what == "blocks":
         from minecraftframes.blocks import JAVA, table
@@ -244,6 +302,13 @@ def _look(a) -> None:
         elif name in PROPS or name in assets.item_paths():
             x = s.item(name, (0, 0), face=30, turning=0)
         else:
+            from minecraftframes.blocks import JAVA, table
+            from minecraftframes.originals.blocks import OWN
+
+            mobs = {*catalogue(), *creatures.CREATURES, "player"}
+            every = {*mobs, *assets.item_paths(), *PROPS, *table(), *JAVA, *OWN}
+            if n.partition("[")[0] not in every and difflib.get_close_matches(name, mobs, 1, 0.8):
+                raise RuntimeError(assets.suggest(name, every, "mob, item or block").partition(": see")[0])
             x = s.block(n, (0, 0))
         s.camera.shot(x, 2.2 if creatures.find(name) else max(1.9, 2.6 * x.reach / max(x.height, 0.1)), angle=30, height=0.7 if x.reach > 5 * x.height else 0.25)
     e, cells = Engine(360, 450, samples=2), []
@@ -256,7 +321,7 @@ def _look(a) -> None:
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     Image.fromarray(np.concatenate([np.concatenate(cells[i : i + cols], 1) for i in range(0, len(cells), cols)], 0)).save(out)
-    print(out)
+    print(out.resolve())
 
 
 def _stages(a) -> None:
@@ -294,7 +359,7 @@ def _stages(a) -> None:
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     Image.fromarray(np.concatenate([np.concatenate(cells[i : i + cols], 1) for i in range(0, len(cells), cols)], 0)).save(out, quality=90)
-    print(out)
+    print(out.resolve())
 
 
 def _bones(a) -> None:
@@ -303,6 +368,28 @@ def _bones(a) -> None:
     from minecraftframes.raster import Textures
 
     print(" ".join((OwnModel if find(a.mob) else Model)(Textures(), a.mob).order))
+
+
+def _skills(a) -> int:
+    """Codex and Antigravity read .agents/skills, and Claude Code .claude/skills: they are copies, because a link breaks in Windows."""
+    src, dst = ROOT / ".agents" / "skills", ROOT / ".claude" / "skills"
+    if not src.is_dir():
+        raise RuntimeError(f"no {src}: this command is for the repository")
+    files = {f.relative_to(src): f.read_bytes() for f in sorted(src.rglob("*")) if f.is_file()}
+    old = {f.relative_to(dst) for f in dst.glob("mcf-*/**/*") if f.is_file()}
+    different = sorted({f for f, x in files.items() if not (dst / f).is_file() or (dst / f).read_bytes() != x} | (old - set(files)))
+    if a.check:
+        for f in different:
+            print(f"not the same: {dst / f}")
+        return int(bool(different))
+    for f in different:
+        if f in files:
+            (dst / f).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src / f, dst / f)
+        else:
+            (dst / f).unlink()
+    print(f"{len({f.parts[0] for f in files})} skills, {len(different)} files brought up to date in {dst}")
+    return 0
 
 
 def _check(p: Path) -> int:
@@ -318,7 +405,15 @@ def _check(p: Path) -> int:
 
 
 def _run(a) -> int:
-    simple = {"setup": _setup, "doctor": _doctor, "new": _new, "assets": _assets, "look": _look, "stages": _stages, "bones": _bones}
+    if a.command == "help":
+        _parser().print_help()
+        return 0
+    if a.command == "api":
+        from minecraftframes import reference
+
+        print(reference.tell(a.names))
+        return 0
+    simple = {"skills": _skills, "setup": _setup, "doctor": _doctor, "new": _new, "assets": _assets, "look": _look, "stages": _stages, "bones": _bones}
     if a.command in simple:
         return int(simple[a.command](a) or 0)
     from minecraftframes import render
@@ -368,19 +463,38 @@ def main(argv: list[str] | None = None) -> int:
     for f in (sys.stdout, sys.stderr):
         if hasattr(f, "reconfigure"):
             f.reconfigure(encoding="utf-8", errors="replace")                  # the console of Windows
-    a = _parser().parse_args(argv)
+    argv = sys.argv[1:] if argv is None else argv
+    a = _parser().parse_args(argv or ["help"])
     try:
         return _run(a)
-    except (RuntimeError, ValueError, TypeError) as e:
-        import os
-        import traceback
+    except KeyboardInterrupt:
+        return 130
+    except Exception as e:                                                     # noqa: BLE001
+        return _failed(e)
 
-        own = [x for x in traceback.extract_tb(e.__traceback__) if x.filename.endswith("video.py")]
-        where = f"{own[-1].filename}:{own[-1].lineno}: " if own else ""
-        print(f"error: {where}{e}", file=sys.stderr)
-        if os.environ.get("MCF_DEBUG") or (isinstance(e, TypeError) and not own):
-            traceback.print_exc()
-        return 1
+
+def _failed(e: Exception) -> int:
+    """One line with the file, the line and what to change. The whole traceback, only when the fault is of the tool, or with MCF_DEBUG=1."""
+    import os
+    import traceback
+
+    from minecraftframes import reference
+
+    trace = traceback.extract_tb(e.__traceback__)
+    own = [i for i, x in enumerate(trace) if x.filename.endswith("video.py")]
+    where, called = "", None
+    if isinstance(e, SyntaxError) and e.filename:
+        where = f"{e.filename}:{e.lineno}: "
+    elif own:
+        where = f"{trace[own[-1]].filename}:{trace[own[-1]].lineno}: "
+        called = trace[own[-1] + 1].name if own[-1] + 1 < len(trace) else None
+    print(f"error: {where}{reference.explain(e, called)}", file=sys.stderr)
+    expected = isinstance(e, (RuntimeError, ValueError)) or bool(where)
+    if os.environ.get("MCF_DEBUG") or not expected:
+        traceback.print_exception(e)
+    elif where and own and own[-1] + 1 < len(trace) and not isinstance(e, (RuntimeError, ValueError, TypeError, AttributeError)):
+        print("  (the whole traceback: MCF_DEBUG=1)", file=sys.stderr)
+    return 1
 
 
 if __name__ == "__main__":

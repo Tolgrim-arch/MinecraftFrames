@@ -1,12 +1,14 @@
 """What has to keep working: the language of video.py, the exactness of the timing, and that the picture and the sound come out."""
 
 import math
+import re
 
 import numpy as np
 import pytest
 
 from minecraftframes import Video, World, assets, cli, font, molang, overlay, render, sound, stages
 from minecraftframes.raster import Engine
+from minecraftframes.tools import ROOT
 
 pytestmark = pytest.mark.skipif(not assets.installed(), reason="run `python -m minecraftframes setup`")
 
@@ -389,3 +391,104 @@ def test_who_rides_rises_with_the_gallop():
     horse = s.mob("mist_horse", (-8, 0)).walk((8, 0), at=0, seconds=2)
     a = s.mob("nerea", (0, 0)).sit_on(horse)
     assert np.ptp([a.pos(t)[1] for t in np.linspace(0.5, 1.5, 20)]) > 0.08
+
+
+# ---------------------------------------------------------------------- what an agent finds
+SKILLS = sorted((ROOT / ".agents" / "skills").glob("*/SKILL.md"))
+EXAMPLES = [(f.parent.name, x) for f in SKILLS for x in re.findall(r"```python\n(.*?)```", f.read_text(encoding="utf-8"), re.DOTALL) if "Video(" in x]
+
+
+def test_skills_are_the_same_for_every_agent(capsys):
+    assert len(SKILLS) >= 8
+    assert cli.main(["skills", "--check"]) == 0, capsys.readouterr().out
+    for f in SKILLS:
+        head = f.read_text(encoding="utf-8").split("---\n")[1]
+        name, about = re.fullmatch(r"name: ([a-z0-9-]{1,64})\ndescription: (.+)\n", head).groups()
+        assert name == f.parent.name
+        assert len(about) <= 1024 and ": " not in about                        # a colon would break its YAML
+
+
+def test_the_documents_name_only_commands_and_skills_that_exist():
+    known = set(cli._parser()._subparsers._group_actions[0].choices)
+    for f in (*SKILLS, ROOT / "AGENTS.md", ROOT / "README.md"):
+        text = f.read_text(encoding="utf-8")
+        assert set(re.findall(r"python3? -m minecraftframes ([a-z]+)", text)) <= known, f
+        assert set(re.findall(r"`(mcf-[a-z-]+)`", text)) <= {x.parent.name for x in SKILLS}, f
+
+
+@pytest.mark.parametrize(("name", "code"), EXAMPLES, ids=[n for n, _ in EXAMPLES])
+def test_examples_of_the_skills_work(engine, tmp_path, name, code):
+    (tmp_path / "video.py").write_text(code, encoding="utf-8")
+    v = render.load(tmp_path)
+    assert not [str(p) for p in render.check(v) if "no recording" not in p.text]
+    for s in v.scenes:
+        assert v.frame(s.start + s.seconds / 2, engine).std() > 6
+
+
+@pytest.mark.parametrize(("line", "hint"), [
+    ("p.wlk((1, 0))", "did you mean walk"), ("s.walk((1, 0))", "belongs to Actor"), ("s.camera.pan(1)", "it has go shot"), ("p.walk(3, 0)", "Actor.walk(*to"),
+    ("s.text('a', color='red')", "colour="), ("print(x", "never closed"), ("q.walk((1, 0))", "'q' is not defined"), ("import nothing_like_this", "uses only"),
+])
+def test_a_mistake_is_told_with_its_line(tmp_path, capsys, line, hint):
+    (tmp_path / "video.py").write_text(f"from minecraftframes import Video, World\nv = Video('t')\ns = v.scene(1)\ns.world = World.flat(16)\np = s.mob('pig', (0, 0))\n{line}\n")
+    assert cli.main(["check", str(tmp_path)]) == 1
+    err = capsys.readouterr().err
+    assert "video.py:6: " in err and hint in err and "Traceback" not in err
+
+
+def test_check_finds_what_is_never_seen():
+    v, s = scene(2)
+    v.music = "epic"
+    s.text("nunca", at=1, until=0.5)
+    s.camera.shot(s.mob("pig", (0, 0)).attack(at=5), "full")
+    found = " ".join(str(p) for p in render.check(v))
+    for text in ("no music 'epic'", "never seen", "attack begins at 5.00"):
+        assert text in found
+
+
+def test_times_that_do_not_exist_are_refused(tmp_path, capsys):
+    (tmp_path / "video.py").write_text("from minecraftframes import Video, World\nv = Video('t')\ns = v.scene(1)\ns.world = World.flat(16)\n")
+    assert cli.main(["frame", str(tmp_path), "9"]) == 1
+    assert cli.main(["sheet", str(tmp_path), "--span", "5-6"]) == 1
+    assert capsys.readouterr().err.count("lasts 1.00 s") == 2
+    for bad in (["sheet", str(tmp_path), "--span", "8-2"], ["chek", "t"]):
+        with pytest.raises(SystemExit):
+            cli.main(bad)
+    assert "did you mean check" in capsys.readouterr().err
+
+
+def test_projects_are_found_from_any_folder(monkeypatch):
+    for where in (ROOT / "docs", ROOT.parent):
+        monkeypatch.chdir(where)
+        assert cli._project("marea") == ROOT / "projects" / "marea"
+
+
+def test_api_tells_everything(capsys):
+    from minecraftframes import reference
+
+    for c in reference.classes():
+        assert reference.usage(c, "scene" if c == "Video" else reference.methods(c)[0]) if reference.methods(c) else True
+        assert cli.main(["api", c]) == 0
+    assert cli.main(["api", "walk", "s.text", "camera.shot", "mob"]) == 0
+    out = capsys.readouterr().out
+    assert "Actor.walk(*to, at=0.0" in out and "enter='pop'" in out and "profession=None" in out
+    assert cli.main(["api", "wlk"]) == 1
+    assert "walk" in capsys.readouterr().err
+
+
+def test_a_python_without_the_dependencies_is_told_what_to_do(monkeypatch, tmp_path):
+    from minecraftframes import bootstrap
+
+    monkeypatch.setattr(bootstrap, "NEEDS", ("nothing_like_this",))
+    monkeypatch.setattr(bootstrap, "ROOT", tmp_path)
+    assert bootstrap.ready(["help"]) is None
+    with pytest.raises(SystemExit, match="minecraftframes setup"):
+        bootstrap.ready(["check", "x"])
+    python = bootstrap.venv_python(tmp_path / ".venv")                          # and if there is a .venv, it goes on there
+    python.parent.mkdir(parents=True)
+    python.touch()
+    ran = []
+    monkeypatch.setattr(bootstrap.subprocess, "run", lambda cmd, **k: ran.append(cmd) or type("R", (), {"returncode": 3}))
+    with pytest.raises(SystemExit) as e:
+        bootstrap.ready(["check", "x"])
+    assert e.value.code == 3 and ran == [[str(python), "-m", "minecraftframes", "check", "x"]]

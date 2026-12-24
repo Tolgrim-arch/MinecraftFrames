@@ -5,30 +5,46 @@ Crea shorts verticales (1080x1920) animados en 3D con los bloques, criaturas, ob
 ## Empezar
 
 ```bash
-python -m venv .venv && . .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"
-python -m minecraftframes setup                   # baja los assets oficiales (~270 MB, una vez)
-python -m minecraftframes new mi-video            # crea projects/mi-video/video.py, que ya funciona
+python3 -m minecraftframes setup                  # crea .venv, instala todo y baja los assets oficiales (~270 MB, una vez)
+python3 -m minecraftframes new mi-video           # crea projects/mi-video/video.py, que ya funciona
 ```
+
+No hace falta activar `.venv`: cualquier Python 3.10 o superior sirve, porque el comando continúa en `.venv` solo. En Windows, y donde no exista `python3`, es `python`.
+
+## Skills
+
+Cada una es una guía corta para una tarea. Tu agente las carga solo; si no, ábrelas en `.agents/skills/<nombre>/SKILL.md`. Para pedir una: `/mcf-crear-video` en Claude Code y Antigravity, `$mcf-crear-video` en Codex.
+
+| Skill | Para |
+| --- | --- |
+| `mcf-crear-video` | cualquier video, de principio a fin: **empieza aquí** |
+| `mcf-escenas` | mundos, actores, cámara y texto, y sus errores frecuentes |
+| `mcf-divulgativo` | curiosidades, noticias, tecnología y polémicas: datos y guion |
+| `mcf-musical` | sincronizar con música |
+| `mcf-voz` | narración, grabación y subtítulos |
+| `mcf-entregar` | render final, Google Drive y GIF |
+| `mcf-instalar` | cuando no arranca, o hay un sandbox sin red |
+| `mcf-mejorar` | arreglar o ampliar la herramienta y estas skills |
 
 ## El ciclo de trabajo
 
 1. Escribe o cambia `video.py`.
-2. `python -m minecraftframes check mi-video`: errores que el código no deja ver (cámara dentro de un bloque, texto cortado, criatura enterrada, algo que empieza cuando la escena ya acabó). Rápido, sin dibujar.
-3. `python -m minecraftframes sheet mi-video`: muchos instantes en una imagen. **Ábrela y mírala.** Con `--scene 2` o `--span 3-7.5` se ve una parte de cerca.
-4. `python -m minecraftframes frame mi-video 4.2 --final`: un instante a tamaño real.
-5. `python -m minecraftframes render mi-video`: borrador (unos 2 s de espera por segundo de video). Con `--final`, 1080x1920 (unos 20 s por segundo con 4 núcleos). Queda en `projects/mi-video/build/`.
-6. `python -m minecraftframes light mi-video`: copia de menos de 7 MB del video final. El conector de Google Drive no acepta archivos más grandes, y solo toma archivos de la carpeta de trabajo (no de `/tmp`). El original pesado se entrega aparte. Al subir, pon `disableConversionToGoogleType` en `true`: si no, un GIF se vuelve un documento vacío.
-7. `python -m minecraftframes gif mi-video`: un GIF por escena, para un chat, una demostración o un README. `--scene 3`, `--span 3-7.5`, `--width 200 --fps 10` para que pesen poco.
+2. `python3 -m minecraftframes check mi-video`: errores que el código no deja ver (cámara dentro de un bloque, texto cortado, criatura enterrada, algo que empieza cuando la escena ya acabó, música que no existe). Rápido, sin dibujar.
+3. `python3 -m minecraftframes sheet mi-video`: muchos instantes en una imagen. **Ábrela y mírala.** Con `--scene 2` o `--span 3-7.5` se ve una parte de cerca.
+4. `python3 -m minecraftframes frame mi-video 4.2 --final`: un instante a tamaño real.
+5. `python3 -m minecraftframes render mi-video`: borrador (unos 2 s de espera por segundo de video). Con `--final`, 1080x1920 (unos 20 s por segundo con 4 núcleos). Queda en `projects/mi-video/build/`.
+6. `python3 -m minecraftframes light mi-video`: copia de menos de 7 MB del video final. El conector de Google Drive no acepta archivos más grandes, y solo toma archivos de la carpeta de trabajo (no de `/tmp`). El original pesado se entrega aparte. Al subir, pon `disableConversionToGoogleType` en `true`: si no, un GIF se vuelve un documento vacío.
+7. `python3 -m minecraftframes gif mi-video`: un GIF por escena, para un chat, una demostración o un README. `--scene 3`, `--span 3-7.5`, `--width 200 --fps 10` para que pesen poco.
 
 No busques nombres en internet: `assets` los tiene todos. Si un nombre no existe, el error dice los parecidos.
 
 ```bash
-python -m minecraftframes assets mobs zombie      # también blocks, items, sounds, particles, worlds, music, synths
-python -m minecraftframes stages                  # escenarios listos; `stages village` dice y dibuja lo que tiene uno
-python -m minecraftframes look creeper wolf tnt   # fotos, para elegir con los ojos
-python -m minecraftframes bones pig               # huesos para actor.pose()
-python -m minecraftframes times mi-video          # segundos de cada escena y de cada palabra
+python3 -m minecraftframes api                    # todo lo que se escribe en video.py; `api walk text camera.shot` da sus opciones exactas
+python3 -m minecraftframes assets mobs zombie     # también blocks, items, sounds, particles, worlds, music, synths
+python3 -m minecraftframes stages                 # escenarios listos; `stages village` dice y dibuja lo que tiene uno
+python3 -m minecraftframes look creeper wolf tnt  # fotos, para elegir con los ojos
+python3 -m minecraftframes bones pig              # huesos para actor.pose()
+python3 -m minecraftframes times mi-video         # segundos de cada escena y de cada palabra
 ```
 
 ## Escribir un video
@@ -85,7 +101,7 @@ p.view("wide").push(0.2, seconds=4)               # p.view("toma"): devuelve la 
 | `sea_fortress` | Marea: fortaleza submarina con su guardiana, la manta farol | todo bajo el agua: `swim` |
 | `cove` | Marea: cala con muelle, puesto de nutrias mercaderes, sendero y arrecife | el agua llega a y = -0.1 |
 
-- `python -m minecraftframes stages lab` da los nombres de sitios, bloques, tomas y habitantes, y una foto de cada toma con los sitios marcados. Úsalo antes de escribir la escena.
+- `python3 -m minecraftframes stages lab` da los nombres de sitios, bloques, tomas y habitantes, y una foto de cada toma con los sitios marcados. Úsalo antes de escribir la escena.
 - Todos aceptan `life=False` (sin habitantes), `seed=` y, los de afuera, `time="sunset"`. Lo que se cambie después (`s.weather("rain")`, `s.world.set(...)`) funciona igual que en cualquier mundo.
 - `projects/escenarios/video.py` usa los 14 del juego, con una acción en cada uno: copia de ahí.
 - Para añadir uno: una función con `@stage("nombre", "alias")` en `stages/`. Su docstring es lo que dice el comando.
@@ -170,7 +186,8 @@ Con `v.scene(say="...")` cada escena dura lo que su frase y salen subtítulos pa
 
 - **Nunca subas los assets de Mojang, ni videos, ni audios.** Las únicas imágenes en movimiento son los GIF livianos de `docs/`, que muestra el README. El `.gitignore` ya los deja fuera. Los assets viven en `~/.cache/minecraftframes` (se cambia con `MCF_CACHE`, o `MCF_ASSETS` para usar una copia propia).
 - Si algo de la herramienta estorba mientras haces un video, arregla la herramienta antes que esquivarlo en el video.
-- Cada mejora termina en `main`, con `ruff check .` y `pytest` en verde.
+- Cada mejora termina en `main`, con `.venv/bin/python -m ruff check .` y `.venv/bin/python -m pytest` en verde.
+- Las skills se editan en `.agents/skills/`, y `python3 -m minecraftframes skills` las copia a `.claude/skills/`.
 - `projects/origen-creeper/video.py` es el ejemplo a imitar.
 
 ## Dónde está cada cosa
@@ -187,3 +204,5 @@ Con `v.scene(say="...")` cada escena dura lo que su frase y salen subtítulos pa
 | `overlay.py`, `font.py` | textos e interfaz |
 | `sound.py`, `fsb.py`, `voice.py`, `align.py`, `music/` | mezcla, sonidos del juego, voz y música |
 | `render.py`, `cli.py`, `assets.py` | mp4, comandos, descarga de assets |
+| `bootstrap.py`, `reference.py` | instalación en un paso; `api` y las pistas de los errores |
+| `.agents/skills/` | las skills, para Codex y Antigravity; su copia para Claude Code está en `.claude/skills/` |

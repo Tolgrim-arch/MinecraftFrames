@@ -46,7 +46,7 @@ p.view("wide").push(0.3, seconds=4)
 </tr>
 </table>
 
-`python -m minecraftframes stages village` dice qué sitios, bloques, tomas y habitantes tiene cada uno, y los dibuja. Estos GIF salen de [projects/escenarios/video.py](projects/escenarios/video.py).
+`python3 -m minecraftframes stages village` dice qué sitios, bloques, tomas y habitantes tiene cada uno, y los dibuja. Estos GIF salen de [projects/escenarios/video.py](projects/escenarios/video.py).
 
 ## Marea, un mundo propio
 
@@ -72,10 +72,8 @@ Necesita Python 3.10 o superior y git.
 
 ```bash
 git clone https://github.com/Tolgrim-arch/minecraftframes && cd minecraftframes
-python -m venv .venv && . .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -e .
-python -m minecraftframes setup                   # baja los assets oficiales, una sola vez
-python -m minecraftframes render origen-creeper   # el ejemplo; con --final sale en 1080x1920
+python3 -m minecraftframes setup                  # instala todo en .venv y baja los assets oficiales, una sola vez
+python3 -m minecraftframes render origen-creeper  # el ejemplo; con --final sale en 1080x1920
 ```
 
 ```python
@@ -93,7 +91,9 @@ s.camera.shot(steve, "full", angle=20)
 s.text("§cNo mires atrás", y=0.2)
 ```
 
-La guía completa está en [AGENTS.md](AGENTS.md). Claude Code, Antigravity y Codex la leen solos: basta con pedirles el video.
+La guía completa está en [AGENTS.md](AGENTS.md). Claude Code, Antigravity y Codex la leen solos: basta con pedirles el video. Además traen ocho skills en [.agents/skills](.agents/skills) para crear, sincronizar con música, narrar, entregar y mejorar la herramienta. Para empezar por una, escribe `/mcf-crear-video` (en Codex, `$mcf-crear-video`).
+
+En Windows, usa `python` en lugar de `python3`.
 
 ## Límites
 

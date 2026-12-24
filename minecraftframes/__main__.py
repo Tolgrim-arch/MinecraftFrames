@@ -1,5 +1,9 @@
 import sys
 
-from minecraftframes.cli import main
+from minecraftframes import bootstrap
 
-sys.exit(main())
+if __name__ == "__main__":
+    bootstrap.ready(sys.argv[1:])
+    from minecraftframes.cli import main
+
+    sys.exit(main())

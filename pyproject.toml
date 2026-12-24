@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "minecraftframes"
-version = "0.1.0"
+version = "0.2.0"
 description = "Animated vertical shorts with the real blocks, mobs and sounds of Minecraft, written in Python by people or AI agents"
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.26", "numba>=0.60", "Pillow>=10", "imageio-ffmpeg>=0.5"]

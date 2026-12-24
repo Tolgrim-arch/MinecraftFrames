@@ -64,12 +64,17 @@ def song(v: Video) -> np.ndarray | None:
         bars = max(1, math.ceil(v.duration / bar - 1e-6))
         parts = v.music_parts or _parts(bars)
         return Song(Clock(v.bpm, bars, fps=v.fps), v.music, parts).render()[0]
-    p = Path(v.music)
-    p = p if p.is_file() else v.folder / v.music
-    if not p.is_file():
-        raise RuntimeError(f"no music {v.music!r}: a style ({', '.join(STYLES)}), or a file in {v.folder}")
-    x = sound.read_audio(p)
+    x = sound.read_audio(_music_file(v))
     return np.tile(x, (math.ceil(n / len(x)), 1))[:n]
+
+
+def _music_file(v: Video) -> Path:
+    from minecraftframes.music.song import STYLES
+
+    p = next((p for p in (Path(v.music), (v.folder or Path()) / v.music) if p.is_file()), None)
+    if p is None:
+        raise RuntimeError(f"no music {v.music!r}: a style ({', '.join(STYLES)}), or a file in {v.folder}")
+    return p
 
 
 def _parts(bars: int) -> list:
@@ -223,6 +228,8 @@ def _name(t: float) -> str:
 
 def frame(folder: str | Path, times: list[float], *, quality: str = "draft", out: str | Path | None = None) -> list[Path]:
     v = load(folder)
+    if bad := [t for t in times if not 0 <= t <= v.duration]:
+        raise RuntimeError(f"no second {bad[0]:g}: the video lasts {v.duration:.2f} s")
     e, files = engine(v, quality), []
     for t in times:
         t = min(max(t, 0.0), v.duration - 1 / v.fps)
@@ -243,6 +250,9 @@ def sheet(folder: str | Path, *, count: int = 12, scene: int | None = None, span
         a, b = s.start, s.start + s.seconds
     else:
         a, b = span or (0.0, v.duration)
+        if a >= v.duration:
+            raise RuntimeError(f"no second {a:g}: the video lasts {v.duration:.2f} s")
+        b = min(b, v.duration)
     e = Engine(270 * 2, 480 * 2, samples=1, shadow_size=1024)
     k = Engine(*(round(x * 540 / v.width) // 2 * 2 for x in (v.width, v.height)), samples=1, shadow_size=1024) if v.width * 16 != v.height * 9 else e
     cells = []
@@ -279,6 +289,14 @@ def check(v: Video) -> list[Problem]:
     out: list[Problem] = []
     if v.duration > 180:
         out.append(Problem("warning", "video", f"lasts {v.duration:.0f} s: YouTube Shorts takes 180 at most"))
+    if isinstance(v.music, (str, Path)):
+        from minecraftframes.music.song import STYLES
+
+        if v.music not in STYLES:
+            try:
+                _music_file(v)
+            except RuntimeError as e:
+                out.append(Problem("error", "video", str(e)))
     for i, s in enumerate(v.scenes, 1):
         found: dict[str, tuple[float, Problem]] = {}
 
@@ -304,6 +322,15 @@ def check(v: Video) -> list[Problem]:
         for o in s.overlays:
             if o.start >= s.seconds:
                 add("error", f"late{id(o)}", s.seconds, f"{o.name} begins at {o.start:.2f} s of the scene, which lasts {s.seconds:.2f}")
+            elif o.end <= o.start:
+                add("error", f"never{id(o)}", o.start, f"{o.name} is never seen: it begins at {o.start:.2f} s and ends at {o.end:.2f}")
+        for n, x in enumerate(s.things):
+            if getattr(x, "extra", False):                                     # the inhabitants of a stage come and go for ever
+                continue
+            late = [(a[0], a[2]) for a in getattr(x, "acts", ())] + [(k[0], "movement") for k in x.path.keys]
+            if late := [k for k in late if s.seconds <= k[0] < 1e8]:
+                t, what = min(late)
+                add("warning", f"late{n}", s.seconds, f"{_who(x)}: its {what} begins at {t:.2f} s of the scene, which lasts {s.seconds:.2f}: it is not seen")
         for t, name, *_ in s.cues:
             if t >= s.seconds:
                 add("warning", f"cue{name}", s.seconds, f"the sound {name} is at {t:.2f} s of the scene, which lasts {s.seconds:.2f}: it is not heard")
