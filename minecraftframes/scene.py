@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from minecraftframes import assets, light, overlay, particles
+from minecraftframes import assets, light, overlay, particles, tempo
 from minecraftframes.actors import EASES, Actor, Block, Channel, Item, Picture, Prop, Thing, ease
 from minecraftframes.blocks import Library, linear, sound_of, split, texture_path
 from minecraftframes.originals import blocks as own_blocks
@@ -262,9 +262,9 @@ class Scene:
     def beat(self, n: float) -> float:
         """The second of this scene in which the beat n of the music falls, counting from the first beat inside it."""
         if not self.video.bpm:
-            raise ValueError("beat() needs music with a tempo: Video(..., music='arcade', bpm=120)")
+            raise ValueError(self.video._no_beats("beat()"))
         b = 60 / self.video.bpm
-        return math.ceil(self.start / b - 1e-6) * b - self.start + n * b
+        return math.ceil((self.start - 0.5 / self.video.fps) / b - 1e-6) * b - self.start + n * b
 
     # ------------------------------------------------------------------ the place
     @property
@@ -740,25 +740,40 @@ def _sound_names() -> dict:
 
 class Video:
     """name: of the project. music: a style (engine, arcade, curious, tension), a file, a Song or None. captions: False, or options of `overlay.captions`.
-    size: 1080x1920 unless you say so. grade: exposure, contrast, saturation, vignette, bloom."""
+    A file needs nothing else: its tempo and its first beat are heard, and the video starts there. bpm: the tempo, when you know it. music_from: the second of the file where the video starts
+    (without it, the first beat; with your own bpm, 0). size: 1080x1920 unless you say so. grade: exposure, contrast, saturation, vignette, bloom."""
 
-    def __init__(self, name: str = "video", *, fps: int = 30, size: tuple[int, int] = (1080, 1920), music=None, bpm: float | None = None, music_level: float = 0.5, music_parts: list | None = None,
+    def __init__(self, name: str = "video", *, fps: int = 30, size: tuple[int, int] = (1080, 1920), music=None, bpm: float | None = None, music_from: float | None = None, music_level: float = 0.5, music_parts: list | None = None,
                  captions=True, language: str = "es", grade: dict | None = None) -> None:
         import inspect
 
         self.name, self.fps, (self.width, self.height) = name, fps, size
         self.music, self.music_level, self.music_parts, self.captions, self.language = music, music_level, music_parts, captions, language
-        self.bpm = bpm or (_TEMPO.get(music, 112) if isinstance(music, str) and music in _TEMPO else None)
-        if self.bpm:                                                           # a bar lasts whole frames, so that hits and pictures never drift apart
-            self.bpm = 240 * fps / round(240 / self.bpm * fps)
         self.grade = grade or {}
         caller = next((f.filename for f in inspect.stack()[1:] if Path(f.filename).name == "video.py"), None)
         self.folder = Path(caller).resolve().parent if caller else None
+        own = isinstance(music, (str, Path)) and music not in _TEMPO              # a recording: its tempo is as it is
+        self.bpm = bpm or (_TEMPO[music] if isinstance(music, str) and music in _TEMPO else None)
+        if self.bpm and not own:                                               # a bar lasts whole frames, so that hits and pictures never drift apart
+            self.bpm = 240 * fps / round(240 / self.bpm * fps)
+        self.heard: tempo.Tempo | None = None
+        self.no_tempo = ""
+        if own and not bpm and (file := self.music_file()):
+            try:
+                self.heard = tempo.of_file(file, memory=self.folder / "build" / "tempo.json" if self.folder else None)
+                self.bpm = self.heard.bpm
+            except RuntimeError as e:
+                self.no_tempo = str(e)
+        self.music_from = music_from if music_from is not None else self.heard.first if self.heard else 0.0
         self.textures = Textures()
         self.scenes: list[Scene] = []
         self.script: list[str] = []
         self.narration = Narration(self.folder)
         self._sky = None
+
+    def music_file(self) -> Path | None:
+        """The file of the music, beside the video.py or wherever it says."""
+        return next((p for p in (Path(self.music), (self.folder or Path()) / self.music) if p.is_file()), None)
 
     def scene(self, seconds: float | None = None, *, say: str | None = None, transition: str = "cut", before: float = 0.1, after: float = 0.35, beats: float | None = None) -> Scene:
         """The next scene. It lasts `seconds`, or some `beats` of the music, or what its narration needs (`say`), with a breath `before` and `after`.
@@ -768,8 +783,11 @@ class Video:
         words, voice = [], None
         if beats is not None:
             if not self.bpm:
-                raise ValueError("beats needs music with a tempo: Video(..., music='arcade')")
+                raise ValueError(self._no_beats("beats"))
             seconds = beats * 60 / self.bpm
+            near = round(self.duration * self.bpm / 60) * 60 / self.bpm            # a cut falls on a whole frame: count from the beat it stands for
+            if abs(near - self.duration) <= 0.5 / self.fps + 1e-9:
+                seconds += near - self.duration
         if say:
             self.script.append(say)
             words, length, file = self.narration.scene(len(self.script), say)
@@ -783,6 +801,11 @@ class Video:
         s = Scene(self, seconds, words, voice, transition, start)
         self.scenes.append(s)
         return s
+
+    def _no_beats(self, what: str) -> str:
+        if isinstance(self.music, (str, Path)) and self.music not in _TEMPO and not self.music_file():
+            return f"no music {str(self.music)!r}: a style ({', '.join(_TEMPO)}), or a file in {self.folder}"
+        return f"{what} needs music with a tempo: " + (f"{self.no_tempo}. Write it: Video(..., bpm=120)" if self.no_tempo else "Video(..., music='arcade'), or a file of yours")
 
     @property
     def duration(self) -> float:

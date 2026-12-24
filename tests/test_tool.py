@@ -6,7 +6,7 @@ import re
 import numpy as np
 import pytest
 
-from minecraftframes import Video, World, assets, cli, font, molang, overlay, render, sound, stages
+from minecraftframes import Video, World, assets, cli, font, molang, overlay, render, sound, stages, tempo
 from minecraftframes.raster import Engine
 from minecraftframes.tools import ROOT
 
@@ -492,3 +492,72 @@ def test_a_python_without_the_dependencies_is_told_what_to_do(monkeypatch, tmp_p
     with pytest.raises(SystemExit) as e:
         bootstrap.ready(["check", "x"])
     assert e.value.code == 3 and ran == [[str(python), "-m", "minecraftframes", "check", "x"]]
+
+
+# ---------------------------------------------------------------------- tempo
+@pytest.mark.parametrize("style", ["engine", "arcade", "curious", "tension"])
+def test_the_composed_music_beats_where_the_video_does(style):
+    v = Video("t", music=style)
+    v.scene(beats=32)
+    x = render.song(v)
+    assert len(x) == pytest.approx(v.duration * sound.SR, abs=2)
+    heard = tempo.measure(x, sound.SR)
+    assert heard.bpm == pytest.approx(v.bpm, rel=0.003) or heard.other == pytest.approx(v.bpm, rel=0.003)
+
+
+def _clicks(bpm, lead=0.0, seconds=30.0):
+    """A kick on every beat and a soft hat between them, after `lead` seconds of silence."""
+    x, t = np.zeros((int((lead + seconds) * sound.SR), 2)), np.arange(int(0.12 * sound.SR)) / sound.SR
+    kick = np.sin(2 * math.pi * 60 * t) * np.exp(-t * 30)
+    hat = np.random.default_rng(1).normal(0, 0.12, len(t)) * np.exp(-t * 80)
+    for n in range(int(seconds * bpm / 60) - 1):
+        for at, hit in ((n, kick), (n + 0.5, hat)):
+            i = int((lead + at * 60 / bpm) * sound.SR)
+            x[i : i + len(t)] += hit[: len(x) - i, None]
+    return x
+
+
+@pytest.mark.parametrize(("bpm", "lead"), [(92, 0.0), (100, 1.3), (124.5, 0.4), (128, 0.0), (160, 0.7)])
+def test_the_tempo_of_a_song_is_heard(bpm, lead):
+    t = tempo.measure(_clicks(bpm, lead), sound.SR)
+    assert t.bpm == pytest.approx(bpm, abs=0.1)
+    assert t.first == pytest.approx(lead, abs=0.025)
+    assert t.sure
+    assert tempo.measure(_clicks(bpm, lead), sound.SR, bpm=bpm).first == pytest.approx(t.first, abs=0.01)
+
+
+def test_noise_and_silence_have_no_clear_tempo():
+    rng = np.random.default_rng(3)
+    assert not tempo.measure(rng.normal(0, 0.1, sound.SR * 20), sound.SR).sure
+    hits = np.zeros(sound.SR * 30)
+    for k in rng.uniform(0, 29, 60):
+        hits[int(k * sound.SR) :][:4000] += np.exp(-np.arange(4000) / 600) * rng.normal(0, 1, 4000)
+    assert not tempo.measure(hits, sound.SR).sure
+    with pytest.raises(RuntimeError, match="no tempo"):
+        tempo.measure(np.zeros(sound.SR * 10), sound.SR)
+
+
+def test_a_song_of_your_own_needs_nothing_else(tmp_path, capsys):
+    (tmp_path / "audio").mkdir()
+    sound._write(tmp_path / "audio" / "tema.wav", _clicks(128, lead=1.5) * 0.5)
+    (tmp_path / "video.py").write_text("from minecraftframes import Video, World\nv = Video('t', music='audio/tema.wav')\n"
+                                       "for _ in range(12):\n    s = v.scene(beats=4)\n    s.world = World.flat(40)\n")
+    v = render.load(tmp_path)
+    assert v.bpm == pytest.approx(128, abs=0.05)                                # as it is: not moved to whole frames
+    assert v.music_from == pytest.approx(1.5, abs=0.025)
+    assert not render.check(v)
+    for i, s in enumerate(v.scenes):                                           # twelve cuts later, still on the beat
+        assert s.start == pytest.approx(i * 4 * 60 / v.bpm, abs=0.5 / v.fps + 1e-6)
+        assert s.start + s.beat(0) == pytest.approx(i * 4 * 60 / v.bpm, abs=1e-3)
+    x = np.abs(render.song(v)).max(1)
+    assert np.argmax(x > 0.05) / sound.SR < 0.03                                # the silence before the first beat is gone
+    assert (tmp_path / "build" / "tempo.json").is_file()
+    assert cli.main(["tempo", str(tmp_path / "audio" / "tema.wav")]) == 0
+    assert "128.00 bpm" in capsys.readouterr().out
+    assert cli.main(["tempo", "nada.mp3"]) == 1
+
+
+def test_a_song_that_is_not_there_is_told(tmp_path, capsys):
+    (tmp_path / "video.py").write_text("from minecraftframes import Video\nv = Video('t', music='audio/nada.mp3')\nv.scene(beats=4)\n")
+    assert cli.main(["check", str(tmp_path)]) == 1
+    assert "no music 'audio/nada.mp3'" in capsys.readouterr().err

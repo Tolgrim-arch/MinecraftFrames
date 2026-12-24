@@ -58,20 +58,32 @@ def song(v: Video) -> np.ndarray | None:
 
     n = math.ceil(v.duration * sound.SR)
     if isinstance(v.music, Song):
-        return v.music.render()[0]
+        return _composed(v.music)
     if v.music in STYLES:
         bar = 240 / v.bpm
         bars = max(1, math.ceil(v.duration / bar - 1e-6))
         parts = v.music_parts or _parts(bars)
-        return Song(Clock(v.bpm, bars, fps=v.fps), v.music, parts).render()[0]
+        return _composed(Song(Clock(v.bpm, bars, fps=v.fps), v.music, parts))
     x = sound.read_audio(_music_file(v))
+    x = x[max(0, round(v.music_from * sound.SR)) :]
+    if not len(x):
+        raise RuntimeError(f"music_from={v.music_from:g} is after the end of {v.music}")
     return np.tile(x, (math.ceil(n / len(x)), 1))[:n]
+
+
+def _composed(song) -> np.ndarray:
+    """A composed song at the rate of the mix: the synthesizer works at another one. It is a loop, so it is changed as a whole circle."""
+    from minecraftframes.music.synth import SR
+
+    x = song.render()[0]
+    n = round(len(x) * sound.SR / SR)
+    return np.fft.irfft(np.fft.rfft(x, axis=0), n, axis=0) * (n / len(x))
 
 
 def _music_file(v: Video) -> Path:
     from minecraftframes.music.song import STYLES
 
-    p = next((p for p in (Path(v.music), (v.folder or Path()) / v.music) if p.is_file()), None)
+    p = v.music_file()
     if p is None:
         raise RuntimeError(f"no music {v.music!r}: a style ({', '.join(STYLES)}), or a file in {v.folder}")
     return p
@@ -297,6 +309,8 @@ def check(v: Video) -> list[Problem]:
                 _music_file(v)
             except RuntimeError as e:
                 out.append(Problem("error", "video", str(e)))
+    if v.heard and not v.heard.sure:
+        out.append(Problem("warning", "video", f"the tempo of {v.music} is not clear, {v.bpm:g} bpm is a guess: ask the person and write Video(..., bpm=...)"))
     for i, s in enumerate(v.scenes, 1):
         found: dict[str, tuple[float, Problem]] = {}
 

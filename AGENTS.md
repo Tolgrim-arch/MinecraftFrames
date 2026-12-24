@@ -174,6 +174,8 @@ Con `v.scene(say="...")` cada escena dura lo que su frase y salen subtítulos pa
 
 `v.scene(beats=8)` corta en el compás y `at=s.beat(4)` cae en el cuarto pulso. Un compás son 4 pulsos.
 
+Con una canción propia basta `Video("x", music="audio/tema.mp3")`: el tempo y el primer pulso se detectan y el video empieza ahí. `python3 -m minecraftframes tempo archivo.mp3` los dice; si no están claros, se escribe `bpm=`. `music_from=` elige desde qué segundo del archivo suena.
+
 ## Lo que hace bueno un short
 
 - El primer segundo ya muestra lo más raro o lo más fuerte, con un texto grande. Nada de presentaciones.
@@ -203,6 +205,7 @@ Con `v.scene(say="...")` cada escena dura lo que su frase y salen subtítulos pa
 | `raster.py`, `light.py`, `particles.py` | motor 3D, luz y color, partículas |
 | `overlay.py`, `font.py` | textos e interfaz |
 | `sound.py`, `fsb.py`, `voice.py`, `align.py`, `music/` | mezcla, sonidos del juego, voz y música |
+| `tempo.py` | el tempo y el primer pulso de una canción |
 | `render.py`, `cli.py`, `assets.py` | mp4, comandos, descarga de assets |
 | `bootstrap.py`, `reference.py` | instalación en un paso; `api` y las pistas de los errores |
 | `.agents/skills/` | las skills, para Codex y Antigravity; su copia para Claude Code está en `.claude/skills/` |

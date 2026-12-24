@@ -92,6 +92,9 @@ def _parser() -> argparse.ArgumentParser:
     c.add_argument("project")
     c = cmd("api", "what can be written in video.py: all of it, or the options of some, such as `api walk text camera.shot`", False)
     c.add_argument("names", nargs="*")
+    c = cmd("tempo", "the beats per minute of a song and the second of its first beat", False)
+    c.add_argument("file")
+    c.add_argument("--bpm", type=float, help="if you know it: only the first beat is looked for")
     c = cmd("assets", "find names: blocks, mobs, items, sounds, particles, music, worlds", False)
     c.add_argument("what", type=_kind, choices=("install", *KINDS))
     c.add_argument("word", nargs="*", help="only those that contain every word")
@@ -370,6 +373,18 @@ def _bones(a) -> None:
     print(" ".join((OwnModel if find(a.mob) else Model)(Textures(), a.mob).order))
 
 
+def _tempo(a) -> None:
+    from minecraftframes import tempo
+
+    f = Path(a.file)
+    if not f.is_file():
+        raise RuntimeError(f"no file {a.file!r}")
+    t = tempo.of_file(f, a.bpm)
+    print(f"{t}  ({'clear' if t.sure else 'NOT CLEAR: ask the person for the tempo'}, trust {t.trust:.2f})")
+    print(f"it could also be counted at {t.other:g} bpm. {t.seconds:.1f} s of music: {int((t.seconds - t.first) * t.bpm / 240)} bars from the first beat")
+    print(f'in video.py: v = Video("name", music="audio/{f.name}")' + (f"  # or bpm={t.other:g}" if t.sure else "  # better with bpm=..."))
+
+
 def _skills(a) -> int:
     """Codex and Antigravity read .agents/skills, and Claude Code .claude/skills: they are copies, because a link breaks in Windows."""
     src, dst = ROOT / ".agents" / "skills", ROOT / ".claude" / "skills"
@@ -413,7 +428,7 @@ def _run(a) -> int:
 
         print(reference.tell(a.names))
         return 0
-    simple = {"skills": _skills, "setup": _setup, "doctor": _doctor, "new": _new, "assets": _assets, "look": _look, "stages": _stages, "bones": _bones}
+    simple = {"tempo": _tempo, "skills": _skills, "setup": _setup, "doctor": _doctor, "new": _new, "assets": _assets, "look": _look, "stages": _stages, "bones": _bones}
     if a.command in simple:
         return int(simple[a.command](a) or 0)
     from minecraftframes import render
@@ -442,6 +457,8 @@ def _run(a) -> int:
         print(f, render.audio(v, f))
     elif a.command == "times":
         v = render.load(p)
+        if v.heard:
+            print(f"music: {v.heard}{'' if v.heard.sure else ' (not clear)'}; the video starts at second {v.music_from:.2f} of the file")
         for i, s in enumerate(v.scenes, 1):
             print(f"{i}. {s.start:.2f}-{s.start + s.seconds:.2f} ({s.seconds:.2f} s, {s.transition})" + (f"  music: {v.bpm:.4g} bpm, beat(0) = {s.beat(0):.2f}" if v.bpm else ""))
             if s.words:

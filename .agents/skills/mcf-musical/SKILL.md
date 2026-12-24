@@ -10,9 +10,13 @@ La duración se mide en pulsos, no en segundos: `v.scene(beats=8)` y `at=s.beat(
 ## Elegir la música
 
 - **Compuesta por la herramienta**: `music="engine"` (112 bpm), `"arcade"` (129), `"curious"` (100) o `"tension"` (90). Dura lo que el video. `assets music` dice para qué sirve cada una.
-- **Un archivo de la persona**: se deja en `projects/<nombre>/audio/` y se escribe `Video(..., music="audio/tema.mp3", bpm=124)`. git ya lo ignora: no se sube.
-  - El tempo **no se detecta solo**. Pídeselo a la persona, o búscalo si es un tema publicado; no lo inventes.
-  - El pulso 0 es el inicio del archivo. Si hay silencio o una introducción antes del primer golpe, recórtala con ffmpeg y usa la copia.
+- **Un archivo de la persona**: se deja en `projects/<nombre>/audio/` y se escribe `Video(..., music="audio/tema.mp3")`. git ya lo ignora: no se sube.
+  - El tempo y el primer pulso se detectan solos, y el video empieza en ese pulso. Míralos antes de escribir: `python3 -m minecraftframes tempo projects/<nombre>/audio/tema.mp3`.
+  - Si dice `NOT CLEAR` (o `check` avisa), pregunta el tempo a la persona y escríbelo: `bpm=124`. Con `bpm` propio el video empieza en el segundo 0 del archivo.
+  - El doble y la mitad son discutibles: si los cortes van demasiado rápidos o lentos, usa el otro tempo que da `tempo`.
+  - Para empezar en el estribillo, `music_from=` segundo del archivo. Que sea el primer pulso más pulsos enteros (60 / bpm).
+  - No sabe cuál de los cuatro pulsos abre el compás: si la persona oye el acento corrido, suma a `music_from` uno, dos o tres pulsos.
+  - Supone un tempo constante. Si la canción lo cambia, el final se desajusta: dilo.
   - Si el archivo es más corto que el video, se repite.
 - Si el tema es de otra persona, recuérdale que TikTok, Reels y Shorts pueden silenciarlo si no tiene la licencia.
 
