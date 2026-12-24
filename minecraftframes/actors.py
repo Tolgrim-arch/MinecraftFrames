@@ -13,6 +13,8 @@ import numpy as np
 from minecraftframes import assets, molang
 from minecraftframes.blocks import sound_of
 from minecraftframes.mobs import CARRIES, FLOATING, FLYERS, SWIMMERS, VEHICLES, Model, resolve
+from minecraftframes.originals import props
+from minecraftframes.originals.creatures import CREATURES, SWIM, OwnModel
 from minecraftframes.raster import CUTOUT, GLOW, TWOSIDED, Quads, Textures
 
 if TYPE_CHECKING:
@@ -23,6 +25,8 @@ COMPASS = {"south": 0.0, "southwest": 45.0, "west": 90.0, "northwest": 135.0, "n
 # how high one sits on them
 SEATS = {"boat": 0.2, "chest_boat": 0.2, "minecart": 0.2, "horse": 1.42, "skeleton_horse": 1.42, "zombie_horse": 1.42, "donkey": 1.24, "mule": 1.31, "pig": 1.02, "strider": 1.6, "camel": 1.85, "llama": 1.62, "trader_llama": 1.62, "spider": 0.85,
          "chicken": 0.72, "ravager": 2.1}
+SEATS |= {k: c.seat[0] for k, c in CREATURES.items() if c.seat}
+SWIMMERS = SWIMMERS | SWIM
 PROPERTIES = {"minecraft:armadillo_state": "unrolled", "minecraft:climate_variant": "temperate"}
 
 
@@ -94,14 +98,18 @@ class Thing:
         self.shown: list[tuple[float, bool]] = []
         self.spinning: list[tuple[float, float, float]] = []
         self.ride: tuple[Thing, float, tuple] | None = None
+        self.hung: Cast | None = None                                          # at the end of a line
         self.glow = Channel((0.0, 0.0, 0.0, 0.0))
         self._walks: list[tuple[float, float, float]] = []
 
     # ------------------------------------------------------------------ where
     def pos(self, t: float) -> np.ndarray:
+        if self.hung is not None:
+            return self.hung.end(t) - (0, 0.1, 0)
         if self.ride and t >= self.ride[1]:
             on, _, (x, y, z) = self.ride
             a = math.radians(on._turned(t))
+            y += on.bounce(t) if isinstance(on, Actor) else 0.0
             return on.pos(t) + (x * math.cos(a) - z * math.sin(a), y, x * math.sin(a) + z * math.cos(a))
         p = np.array(self.path(t), float)
         if self.grounded and self.scene.world:
@@ -217,7 +225,8 @@ class Thing:
         c, s = math.cos(a), math.sin(a)
         m = np.eye(4)
         m[:3, :3] = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
-        for deg, axis in ((self.tilt(t), 0), (self.roll(t), 2)):
+        tilt = self.tilt(t) if self.hung is None else 75 + 14 * math.sin(t * 17) * math.exp(-0.5 * max(0.0, t - self.hung.bite))      # head up, and it shakes
+        for deg, axis in ((tilt, 0), (self.roll(t), 2)):
             if deg:
                 r = math.radians(deg)
                 k = np.eye(3)
@@ -250,7 +259,8 @@ class Actor(Thing):
         self.kind = resolve(kind)
         self.look = {"variant": variant, "baby": baby, "skin": skin, "dye": dye, "profession": profession, "biome": biome or (scene.world.biome if scene.world else "plains"), "level": level,
                      "markings": markings, "armor": armor, "saddle": saddle}
-        self.model = Model(scene.textures, kind, **self.look)
+        self.own = self.kind in CREATURES
+        self.model = (OwnModel if self.own else Model)(scene.textures, kind, **self.look)
         self.height, self.reach = self.model.height, self.model.reach
         on_ground = self.kind not in FLYERS | SWIMMERS if ground is None else ground
         super().__init__(scene, pos, face=face, scale=scale, grounded=on_ground and len(pos) == 2)
@@ -261,6 +271,7 @@ class Actor(Thing):
         self.dead: float | None = None
         self.swell_ch = Channel(0.0)
         self.questions: list[tuple[float, dict]] = []
+        self.swims: list[tuple[float, float, bool]] = []
         self.up, self.blocks = 0.0, self._blocks(variant)
         if self.kind != "ender_dragon" and scale:                              # its size as it stands, not as it is in the file
             p = self.quads(0.3, scene.textures).moved(np.linalg.inv(self.matrix(0.3))).p
@@ -331,6 +342,90 @@ class Actor(Thing):
     def run(self, *to, at=0.0, **more):
         more.setdefault("speed", 5.6)
         return self.walk(*to, at=at, **more)
+
+    def swim(self, *to, at=0.0, seconds: float | None = None, speed: float = 1.6, under: bool | None = None) -> Actor:
+        """Swim through one or more points (x, y, z), or (x, z) at the height where it is. In the water its position is the middle of its body: on the surface, that of the water.
+        under: with the strokes of who dives; without it, a crawl. If it is not said, it dives when the block over it is water. A fish, or whatever lives in the water, simply goes."""
+        t = begin = self.scene.time(at)
+        if not to:
+            raise ValueError("swim needs at least one point: swim((3, -0.2, 0), at=1)")
+        here, pts = self.path(t), []
+        for p in to:
+            p = tuple(float(v) for v in p)
+            pts.append(p if len(p) == 3 else (p[0], (pts[-1] if pts else here)[1], p[1]))
+        w = self.scene.world
+        if under is None:
+            under = w is not None and all(w.get((x, y + 0.6, z), t).startswith(("water", "tide")) for x, y, z in pts)
+        self.grounded = False
+        total = sum(math.dist(a, b) for a, b in itertools.pairwise([here, *pts])) or 1e-6
+        v = total / seconds if seconds else speed
+        for i, p in enumerate(pts):
+            a = self.path(t)
+            sec = max(math.dist(a, p) / v, 1e-3)
+            self.path.to(p, t, sec, "linear")
+            flat = math.hypot(p[0] - a[0], p[2] - a[2])
+            if flat > 1e-3:
+                self.turn(math.degrees(math.atan2(-(p[0] - a[0]), p[2] - a[2])), t, min(0.5, sec) if i or t > 0 else 0.0)
+            self.tilt.to(math.degrees(math.atan2(p[1] - a[1], max(flat, 1e-3))), t, min(0.5, sec) if i or t > 0 else 0.0)
+            t += sec
+        if self.humanoid:
+            self.swims = [(a, min(b, begin), u) for a, b, u in self.swims if a < begin]
+            self.swims.append((begin, t, bool(under)))
+        self.arrives = t
+        return self
+
+    def _lying(self, t: float) -> tuple[float, bool]:
+        """(how much it lies in the water, 0..1, and whether it dives)."""
+        for i, (a, b, under) in enumerate(self.swims):
+            if a <= t <= b + 0.4:
+                new = 1.0 if i and a - self.swims[i - 1][1] < 0.05 or a <= 0 else min(1.0, (t - a) / 0.4)
+                goes = i + 1 < len(self.swims) and self.swims[i + 1][0] - b < 0.05
+                return EASES["smooth"](min(new, 1.0 if goes or b >= self.scene.seconds - 0.05 else max(0.0, (b + 0.4 - t) / 0.4))), under
+        return 0.0, False
+
+    def centre(self, t: float) -> np.ndarray:
+        return self.pos(t) + (0, self.height * self.size(t) / 2 * (1 - self._lying(t)[0]), 0)
+
+    def bounce(self, t: float) -> float:
+        """How much its back rises as it goes: who rides it rises too."""
+        return self.model.bounce(*self._gait(t)) * self.size(t) if self.own else 0.0
+
+    def fish(self, spot, at=0.0, bite=None, catch: str | None = "lamp_fish", rod: str = "reed_rod", seconds: float | None = None, **look) -> Cast:
+        """Cast the line to a point of the water (x, y, z), wait, and at `bite` pull out what bit: a creature, which hangs from the line. catch=None: nothing bites.
+        look: variant or scale of what is caught. Returns the line; `line.fish` is the catch."""
+        t = self.scene.time(at)
+        end = self.scene.time(bite) if bite is not None else 1e9
+        if end < t + 1.4:
+            raise ValueError("the line needs 1.4 s to reach the water: give a later bite")
+        self.hold(rod, t if t > 0 else -1.0).turn(spot, t)
+        self._act("fish", t, (seconds or 1e9), bite=end - t)
+        line = Cast(self.scene, self, spot, t, end)
+        self.scene.things.append(line)
+        if catch and bite is not None:
+            line.fish = self.scene.mob(catch, tuple(line.end(end)), face=90, **look)
+            line.fish.shown += [(-1e9, False), (end - 0.05, True)]
+            line.fish.hung = line
+        return line
+
+    def trade(self, other: Actor, give: str = "shell_coin", get: str = "glow_pearl", at=0.0) -> Actor:
+        """Give something to somebody and receive something else, in three seconds: each one offers what it has in its hand, and it flies to the hand of the other."""
+        t = self.scene.time(at)
+        self.turn(other, t).look_at(other, t).hold(give, t)
+        other.turn(self, t).look_at(self, t).hold(get, t + 1.5)
+        for a, b, name, u in ((self, other, give, t), (other, self, get, t + 1.5)):
+            a._act("offer", u, 1.15)
+            b._act("offer", u + 0.35, 0.95)
+            a.hold(None, u + 0.55)
+            b.hold(name, u + 0.95)
+            flying = self.scene.item(name, (0, 0, 0), turning=400, bob=0.0, scale=0.55)
+            flying.path.start = tuple(a.hand(u + 0.55))
+            flying.path.to(tuple(b.hand(u + 0.95)), u + 0.55, 0.4, "linear")
+            flying.hops.append((u + 0.55, 0.4, 0.5))
+            flying.shown += [(-1e9, False), (u + 0.55, True), (u + 0.95, False)]
+            self.scene.sound("random.pop", u + 0.95, 0.5, 1.4, where=b)
+        other.nod(t + 1.0, 0.6)
+        self.scene.burst("happy", lambda: self.hand(t + 2.5), t + 2.45, count=12, spread=0.3)
+        return self
 
     def look_at(self, target, at=0.0):
         """Turn the head, up to 75 degrees, towards "camera", an actor or a position. None = straight ahead."""
@@ -411,11 +506,15 @@ class Actor(Thing):
         """Ride a mob, a boat or a minecart, or sit on a block: seated at its height, and turning with it. offset: to its left, up, and ahead."""
         if offset is None:
             kind = getattr(other, "kind", "")
-            offset = (0, SEATS.get(kind, other.height * 0.9) * other.size(self.scene.time(at)), {"camel": 0.55, "llama": -0.25, "trader_llama": -0.25}.get(kind, 0))
+            mine = 0.6 - self._hip() if self.own else 0.0                      # short legs: it sits as much lower as its hips are
+            offset = (0, SEATS.get(kind, other.height * 0.9) * other.size(self.scene.time(at)) + mine, {"camel": 0.55, "llama": -0.25, "trader_llama": -0.25}.get(kind, 0))
         self.mounted = True
         if self.humanoid:
             self.sit(at)
         return super().sit_on(other, at, offset)
+
+    def _hip(self) -> float:
+        return float(self.model.pivot["rightleg"][1]) / 16 * self.model.scale if "rightleg" in self.model.has else 0.0
 
     def sit(self, at=0.0, seconds: float = 1e9):
         return self._act("sit", at, seconds)
@@ -511,8 +610,17 @@ class Actor(Thing):
             e["position"] = tuple(a + b for a, b in zip(e["position"], position, strict=True))
             e["scale"] = tuple(a * b for a, b in zip(e["scale"], scale, strict=True))
 
-        player, arms = self.kind == "player", self.humanoid
-        if player:
+        player, arms = self.kind == "player" or self.own and self.model.kind.gait == "biped", self.humanoid
+        lying, under = self._lying(t)
+        if self.own:
+            for b, ch in self.model.motion(t, *self._gait(t)).items():
+                add(b, **ch)
+            if not player and "head" in self.model.has:
+                hx, hy = self._head(t)
+                add("head", (hx, hy, 0))
+        if lying > 0:
+            self._stroke(t, lying, under, add)
+        if player and lying < 1:
             far, v = self._gait(t)
             s = math.cos(math.radians(far * 38.17)) * v
             add("rightleg", (s * 80, 0, 0))
@@ -521,7 +629,7 @@ class Actor(Thing):
             add("leftarm", (s * 57, 0, 0))
             hx, hy = self._head(t)
             add("head", (hx, hy, 0))
-            if self._holding(t):
+            if self._holding(t) and not lying:
                 add("rightarm", (-18, 0, 0))
             breath = math.cos(math.radians(t * 20 * 5.16)) * 2.6 + 2.6
             add("rightarm", (math.sin(t * 1.34) * 2.6, 0, breath))
@@ -544,6 +652,15 @@ class Actor(Thing):
                 add("rightarm", (0, 0, k * (150 + 18 * math.sin(x * 13))))
             elif kind == "point" and arms:
                 add("rightarm", (-88 * k, 0, 0))
+            elif kind == "offer" and arms:
+                add("rightarm", (-72 * k, 8 * k, 0))
+                add("body", (6 * k, 0, 0))
+            elif kind == "fish" and arms:
+                bite = more["bite"]
+                up = np.interp(x, [0, 0.35, 0.6, 0.9, bite - 0.05, bite + 0.18, bite + 0.6], [-40, -165, -48, -62, -62, -138, -84])      # back, the cast, the wait, and the pull
+                add("rightarm", (float(up) + (2.5 * math.sin(x * 2.2) if 0.9 < x < bite else 0), -6, 0))
+                add("leftarm", (-55 * min(1.0, x / 0.4) + 20 * max(0.0, math.sin(max(0.0, x - bite) * 14)) * (x < bite + 1.2), 24, 0))
+                add("body", (float(np.interp(x, [0, 0.35, 0.6, 1.0, bite, bite + 0.18, bite + 0.7], [0, -7, 9, 2, 2, -13, -3])), 0, 0))
             elif kind == "nod":
                 add("head", (22 * k * math.sin(x * 14), 0, 0))
             elif kind == "shake":
@@ -590,6 +707,23 @@ class Actor(Thing):
         ex["__down"] = down
         return ex
 
+    def _stroke(self, t: float, k: float, under: bool, add) -> None:
+        """The arms and the legs of who swims. An arm at 0 lies along the body, at -90 points to the bottom, and at -180 ahead."""
+        if under:                                                              # both arms open the water, and the body follows as a wave
+            u = (t * 0.62) % 1
+            pull = EASES["smooth"](min(1.0, max(0.0, (u - 0.25) / 0.35))) * (1 - EASES["smooth"](min(1.0, max(0.0, (u - 0.68) / 0.32))))
+            for side, s in (("right", 1), ("left", -1)):
+                add(f"{side}arm", ((-172 + 118 * pull) * k, 0, s * 52 * math.sin(math.pi * pull * 0.8) * k))
+                add(f"{side}leg", ((16 * math.sin(t * 5.2) + s * 9 * math.sin(t * 5.2 + 0.8)) * k, 0, 0))
+            add("body", (6 * math.sin(t * 5.2 + 1.2) * k, 0, 0))
+        else:
+            a = (t * 0.95) % 1
+            for side, s, late in (("right", 1, 0.0), ("left", -1, 0.5)):
+                add(f"{side}arm", (((a + late) % 1 * 360 - 180) * k, 0, s * 9 * k))
+                add(f"{side}leg", (s * 24 * math.sin(t * 15) * k, 0, 0))
+            add("body", (0, 13 * math.sin(a * math.tau) * k, 0))
+        add("head", ((-58 if under else -40) * k, 0 if under else 9 * math.sin(t * 6) * k, 0))
+
     def _holding(self, t: float) -> Thing | None:
         out = None
         for at, item in sorted(self.held, key=lambda x: x[0]):
@@ -597,7 +731,19 @@ class Actor(Thing):
                 out = item
         return out
 
-    def quads(self, t: float, tx: Textures) -> Quads:
+    def hand(self, t: float, ahead=(0.0, 0.0, 0.0)) -> np.ndarray:
+        """Where its right hand is. ahead: a point from it, as the hand turns, in blocks."""
+        m, by, _, _ = self._stand(t)
+        name = next((b for b in ("rightitem", "rightarm", "arms", "body", "head") if b in by), None)
+        if name is None:
+            return self.centre(t)
+        h = by[name].copy()
+        h[:3, 3] /= 16
+        p = self.model.pivot[name] / 16 + np.asarray(ahead, float) - (0, 0.62 if name == "rightarm" else 0, 0)
+        return (m @ h @ np.append(p, 1.0))[:3]
+
+    def _stand(self, t: float):
+        """(the matrix of the whole body, that of each bone by name, all of them, and the answers for the animations)."""
         ex = self._extra(t)
         down = ex.pop("__down")
         far, v = self._gait(t)
@@ -618,7 +764,14 @@ class Actor(Thing):
         m = self.matrix(t)
         k = self.model.scale
         m = m @ np.diag([k, k, k, 1.0])
-        m[1, 3] += down * self.size(t)
+        m[1, 3] += down * self.size(t) + (self.bounce(t) if self.own else 0.0)
+        lie = self._lying(t)[0]
+        if lie > 0:                                                            # face down, around the middle of its body
+            a, r = math.radians(84 * lie), np.eye(4)
+            r[1, 1] = r[2, 2] = math.cos(a)
+            r[1, 2], r[2, 1] = math.sin(a), -math.sin(a)
+            r[:3, 3] = r[:3, :3] @ (0, -self.height / 2 / k * lie, 0)
+            m = m @ r
         if self.dead is not None and t >= self.dead:
             a = math.radians(min(1.0, math.sqrt(min(1.0, (t - self.dead) / 0.55))) * 90)
             r = np.eye(4)
@@ -626,6 +779,10 @@ class Actor(Thing):
             r[0, 1], r[1, 0] = -math.sin(a), math.sin(a)
             m = m @ r
         m = m @ np.array([[1, 0, 0, 0], [0, 1, 0, self.up / k], [0, 0, 1, 0], [0, 0, 0, 1.0]])
+        return m, by, bones, env
+
+    def quads(self, t: float, tx: Textures) -> Quads:
+        m, by, bones, env = self._stand(t)
         parts = [self.model.mesh(m, bones, self.model.hidden(env), t)]
         for shape, bone, where in self.blocks:
             h = by[bone].copy() if bone else np.eye(4)
@@ -645,9 +802,11 @@ class Actor(Thing):
         return q
 
 
-def _in_hand(scene: Scene, name: str) -> Item | Block:
+def _in_hand(scene: Scene, name: str) -> Item | Block | Prop:
     from minecraftframes.blocks import split
 
+    if name in props.PROPS:
+        return Prop(scene, name, (0, 0, 0))
     if name in assets.item_paths():
         return Item(scene, name, (0, 0, 0))
     try:
@@ -741,6 +900,90 @@ class Item(Thing):
         grip = np.array([-0.36, -0.36, 0.0]) if tool else np.array([0.0, -0.3, 0.0])
         r[:3, 3] = hand - r[:3, :3] @ grip
         return self.shape.with_(tex=self.tex).moved(m @ r)
+
+
+class Prop(Thing):
+    """An object of Marea: a rod, a coin, a pearl, a fruit."""
+
+    height = 0.6
+
+    def __init__(self, scene: Scene, name: str, pos, *, scale: float = 1.0, turning: float = 60.0, bob: float = 0.08, face=0.0) -> None:
+        self.name, self.shape = name, props.shape(scene.textures, name)
+        super().__init__(scene, pos, face=face, scale=scale)
+        self.turning, self.bob = turning, bob
+
+    collect = Item.collect
+
+    def quads(self, t: float, tx: Textures) -> Quads:
+        a, r = math.radians(self.turning * t), np.eye(4)
+        r[0, 0] = r[2, 2] = math.cos(a)
+        r[0, 2], r[2, 0] = math.sin(a), -math.sin(a)
+        r[1, 3] = (0.3 + self.bob * (1 + math.sin(t * 2.6))) if self.bob else 0.0
+        return self.lit(self.shape.moved(self.matrix(t) @ r), t)
+
+    def held_quads(self, m: np.ndarray, tx: Textures, model: Model, bone: str) -> Quads:
+        r = np.eye(4)
+        if self.name == "reed_rod":
+            r[:3, :3] = ROD_TURN
+        else:
+            r[:3, :3] *= 0.62
+        r[:3, 3] = model.pivot[bone] / 16 + ((0, 0, 0) if bone == "rightitem" else (0, -0.62, 0)) + ((0, 0, 0) if self.name == "reed_rod" else (0, -0.06, -0.16))
+        return self.shape.moved(m @ r)
+
+
+_A = math.radians(-30)                                                         # with the arm down, the rod points ahead and a bit to the ground: when the arm rises, it rises
+ROD_TURN = np.array([[1, 0, 0], [0, math.cos(_A), -math.sin(_A)], [0, math.sin(_A), math.cos(_A)]])
+
+
+class Cast(Thing):
+    """The line of a rod: it flies to the water, waits with its float, and comes back with what bit."""
+
+    height = 0.2
+
+    def __init__(self, scene: Scene, who: Actor, spot, at: float, bite: float) -> None:
+        super().__init__(scene, spot)
+        self.who, self.at, self.bite, self.fish = who, at, bite, None
+        self.lands = at + 1.05
+        self.float = props.boxes(scene.textures, [(0, 0.6, 0, 2.2, 1.6, 2.2, "#EE6A5B"), (0, -0.8, 0, 2.2, 1.4, 2.2, "#FBEBD0"), (0, 2, 0, 0.6, 1.6, 0.6, "#2B2850")])
+        spot = self.path.start
+        for t, n in ((self.lands, 12), (bite - 0.35, 8), (bite, 34)):
+            if t < scene.seconds:
+                scene.burst("splash", spot, t, count=n, spread=0.22, size=0.8)
+                scene.sound("synth:splash", t, 0.3 if n < 34 else 0.5, where=spot)
+
+    def tip(self, t: float) -> np.ndarray:
+        return self.who.hand(t, tuple(ROD_TURN @ (0, 0, -props.ROD / 16)))
+
+    def end(self, t: float) -> np.ndarray:
+        """Where the end of the line is."""
+        tip, spot, start = self.tip(t), np.array(self.path(t), float), self.at + 0.5
+        hang = tip + (0.10 * math.sin(t * 3.1), -0.45, 0.10 * math.cos(t * 2.7))
+        if t < start:
+            return hang
+        if t < self.lands:
+            u = (t - start) / (self.lands - start)
+            return hang + (spot - hang) * u + (0, 1.3 * 4 * u * (1 - u), 0)
+        if t < self.bite:
+            nibble = self.bite - t < 0.4
+            return spot + (0, 0.035 * math.sin(t * 3.3) - (0.16 * abs(math.sin((self.bite - t) * 16)) if nibble else 0), 0)
+        u = EASES["smooth"](min(1.0, (t - self.bite) / 0.75))
+        swing = math.exp(-1.6 * max(0.0, t - self.bite - 0.6))
+        hang = tip + (0.35 * swing * math.sin(t * 5), -0.95, 0.35 * swing * math.cos(t * 5))
+        return spot + (hang - spot) * u + (0, 1.5 * 4 * u * (1 - u), 0)
+
+    def quads(self, t: float, tx: Textures) -> Quads:
+        if t < self.at:
+            return Quads.empty()
+        a, b = self.tip(t), self.end(t)
+        u = np.linspace(0, 1, 13)[:, None]
+        slack = 0.5 if self.lands <= t < self.bite else 0.08
+        line = a + (b - a) * u - np.array([0, 1.0, 0]) * 4 * slack * u * (1 - u) * min(1.0, float(np.linalg.norm(b - a)) / 4)
+        parts = [props.ribbon(tx, line, "#FFF8E8", 0.022)]
+        if self.fish is None or t < self.bite:
+            m = np.eye(4)
+            m[:3, 3] = b
+            parts.append(self.float.moved(m))
+        return self.lit(Quads.join(parts), t)
 
 
 class Block(Thing):

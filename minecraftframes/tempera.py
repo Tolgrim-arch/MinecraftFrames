@@ -387,6 +387,7 @@ class Performer(Actor):
         self.leaps: list[tuple[float, float, float, Thing]] = []
         Thing.__init__(self, scene, pos, face=face, scale=scale, grounded=not self.model.flies and len(pos) == 2)
         self.eyes, self.acts, self.held, self.poses, self.questions, self.dead = [], [], [], [], [], None
+        self.swims, self.own, self.up, self.blocks = [], False, 0.0, []
         self.swell_ch, self.seed = Channel(0.0), len(scene.things) * 1.37 + len(kind)
 
     # ------------------------------------------------------------------ writing
@@ -431,7 +432,12 @@ class Performer(Actor):
         return super().sit_on(other, at, offset)
 
     def hold(self, item, at=0.0):
-        raise ValueError("the style tempera has no items yet")
+        if item is not None:
+            raise ValueError(f"{self.kind} does not hold things yet")
+        return self
+
+    def swim(self, *to, at=0.0, **more):
+        raise ValueError(f"{self.kind} does not swim yet: use one of the cast of Marea")
 
     # ------------------------------------------------------------------ reading
     def _on(self, t: float) -> Performer | None:
