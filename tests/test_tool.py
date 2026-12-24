@@ -328,32 +328,6 @@ def test_gif(tmp_path):
         render.gifs(tmp_path, scenes=[9])
 
 
-def test_tempera_is_another_look_with_its_own_cast(engine):
-    with pytest.raises(ValueError, match="tempera"):
-        Video("t", style="acuarela")
-    v = Video("t", style="tempera", captions=False)
-    s = v.scene(3)
-    s.world = World.flat(24, plants=0.4)
-    s.world.tree((5, 0, -4))
-    beast = s.mob("brisal", (-6, 3, -2)).fly((0, 1, 0), (6, 4, 2), at=0, seconds=3)
-    nilo = s.player((-4, 0)).run((0, 0), at=0, seconds=1).leap(beast, at=1, seconds=0.5).wave(2)
-    assert np.allclose(nilo.pos(1.499), nilo.pos(1.5), atol=0.1)               # it lands where it was going to
-    assert np.allclose(nilo.matrix(2)[:3, :3], beast.saddle(2)[:3, :3])        # and turns with the back that carries it
-    s.break_block((3, -1, 0), at=1)
-    s.camera.shot(nilo, "full")
-    a = v.frame(2.2, engine)
-    v.frame(0.4, engine)
-    assert np.array_equal(a, v.frame(2.2, engine))
-    assert not any(isinstance(k, str) and k.startswith("textures/blocks") for k in v.textures.names)      # nothing of the game is painted
-    with pytest.raises(ValueError, match="nilo, brisal"):
-        s.mob("creeper")
-    with pytest.raises(ValueError, match="oak_leaves"):
-        s.block_shape("tnt")
-    with pytest.raises(ValueError, match="no items of the game"):
-        s.item("diamond")
-    assert Video("t").style is None
-
-
 # ---------------------------------------------------------------------- Marea, the world of our own
 def test_marea_uses_no_picture_of_the_game(engine, monkeypatch):
     from minecraftframes.originals.blocks import OWN

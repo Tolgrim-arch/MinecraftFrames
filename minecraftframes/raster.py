@@ -26,7 +26,6 @@ class Textures:
         self.table: list[list[tuple[int, int, int]]] = []
         self.anims: dict[int, tuple[int, float, list[int]]] = {}
         self._packed = None
-        self.style: str | None = None                                          # the look of the video: None is that of the game
 
     def add(self, key, image: np.ndarray) -> int:
         """The number of an RGBA uint8 image. The same key is the same texture."""

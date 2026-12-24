@@ -168,10 +168,7 @@ class Library:
         name, states = split(text)
         key = name + (f"[{','.join('='.join(s) for s in states)}]" if states else "")
         if key not in self.ids:
-            make = _model
-            if self.tx.style:
-                from minecraftframes.tempera import block as make
-            quads, solid, opacity = make(self, name, dict(states)) if name != "air" else ([], False, 0)
+            quads, solid, opacity = _model(self, name, dict(states)) if name != "air" else ([], False, 0)
             self.ids[key] = len(self.names) if name != "air" else 0
             if name != "air":
                 self.names.append(key)
