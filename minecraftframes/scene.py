@@ -23,8 +23,10 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from minecraftframes import assets, light, overlay, particles
-from minecraftframes.actors import EASES, Actor, Block, Channel, Item, Picture, Thing, ease
+from minecraftframes.actors import EASES, Actor, Block, Channel, Item, Picture, Prop, Thing, ease
 from minecraftframes.blocks import Library, linear, sound_of, split, texture_path
+from minecraftframes.originals import blocks as own_blocks
+from minecraftframes.originals.props import PROPS
 from minecraftframes.raster import CUTOUT, NOSHADOW, Engine, Quads, Textures, look_at, project
 from minecraftframes.sound import Cue, check_name
 from minecraftframes.voice import Narration
@@ -224,6 +226,9 @@ class Scene:
         self.grade = dict(video.grade)
         self.rain: list[tuple[str, Channel]] = []
         self.under_water = False
+        self.water_colour: str | tuple | None = None                           # under the water: its colour, and from where to where it hides things
+        self.water_far: tuple[float, float] | None = None
+        self.own_art = False                                                   # sky and particles of Marea, instead of those of the game
         self.lamps: str | tuple | None = None
         self.camera = Camera(self)
         self._lib = None
@@ -360,8 +365,10 @@ class Scene:
             raise ValueError(f"no skin file {skin!r}: it is the 64x64 PNG of the player")
         return self._add(Actor(self, "player", pos, skin=skin, **look))
 
-    def item(self, name: str, pos=(0, 0), **look) -> Item:
+    def item(self, name: str, pos=(0, 0), **look) -> Item | Prop:
         """An item that floats and turns: "diamond", "diamond_sword", "golden_apple"... look: scale, turning (degrees a second), bob, shine."""
+        if name in PROPS:
+            return self._add(Prop(self, name, pos, **look))
         return self._add(Item(self, name, pos, **look))
 
     def block(self, name: str, pos=(0, 0), **look) -> Block:
@@ -448,6 +455,10 @@ class Scene:
 
     def _bits(self, name: str, p, t: float, count: int = 34, power: float = 1.0) -> None:
         n = split(name)[0]
+        if n in own_blocks.OWN:
+            picture = (("own bits", n), own_blocks.paint_of(n)())
+            self.bursts.append(particles.bits(picture, p, t, count=count, power=power, floor=self.floor(p[0], p[2])))
+            return
         from minecraftframes.blocks import BIOMES, GRASS_TINT, LEAF_PLAIN, _faces
 
         path = texture_path(_faces(n)[0 if n == "grass" else 2])
@@ -494,7 +505,7 @@ class Scene:
                         if c is None or d > power * r.uniform(0.62, 0.95) or not now[c]:
                             continue
                         name = w.names[now[c]]
-                        if split(name)[0] in ("bedrock", "obsidian", "water", "lava"):
+                        if split(name)[0] in ("bedrock", "obsidian", "water", "lava", "tide"):
                             continue
                         w.set((x, y, z), "air", at=t)
                         n += 1
@@ -604,9 +615,9 @@ class Scene:
                 k = (1 - (t - a) / (b - a)) if b - a < 1 else 1.0
                 pts.append((*(p.centre(t) if isinstance(p, Thing) else p), *(v * k for v in c), r))
         w = self._world
-        water = w is not None and w.get(eye, t).startswith("water")
+        water = w is not None and w.get(eye, t).startswith(("water", "tide"))
         s = replace(s, points=pts)
-        return light.underwater(s) if water or self.under_water else s
+        return light.underwater(s, linear(self.water_colour) if self.water_colour else None, self.water_far) if water or self.under_water else s
 
     def geometry(self, t: float, right, up, eye) -> tuple[Quads, Quads]:
         still = self._world.mesh(t, self.textures)[0] if self._world else Quads.empty()
@@ -614,6 +625,8 @@ class Scene:
         for b in self.bursts:
             if isinstance(b, _Later):
                 b = b.make()
+            if self.own_art and b.image == particles.SHEET:
+                b.image = ("own particles", own_blocks.particles())
             parts.append(b.quads(t, self.textures, right, up))
         for a, b, pos in self.cracks:
             if a <= t < b:
@@ -637,7 +650,7 @@ class Scene:
         radius = min(max(d * 1.6, 14.0), 48.0)
         centre = eye + basis[2] * min(d, radius)
         img, m, _ = engine.draw(still, moving, self.textures, s, eye=eye, basis=basis, fov=fov, t=t, still_key=self._world.key(t) if self._world else None, shadow_centre=tuple(np.round(centre / 4) * 4),
-                                shadow_radius=radius, sky_images=self.video.sky_images(), seen=self._world.seen_from(eye, still) if self._world else None)
+                                shadow_radius=radius, sky_images=self.video.sky_images(self.own_art), seen=self._world.seen_from(eye, still) if self._world else None)
         self.projection = m
         fl, col = 0.0, (1.0, 1.0, 1.0)
         for a, sec, (r, g, b, k) in self.flashes:
@@ -803,7 +816,11 @@ class Video:
                 cache[key] = np.array(im)
         return cache[key]
 
-    def sky_images(self):
+    def sky_images(self, own: bool = False):
+        if own:
+            if not hasattr(self, "_own_sky"):
+                self._own_sky = own_blocks.sky_images()
+            return self._own_sky
         if self._sky is None:
             moon = assets.image("textures/environment/moon_phases")
             self._sky = (np.ascontiguousarray(assets.image("textures/environment/clouds")), np.ascontiguousarray(assets.image("textures/environment/sun")),

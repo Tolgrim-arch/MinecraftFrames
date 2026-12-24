@@ -82,11 +82,22 @@ p.view("wide").push(0.2, seconds=4)               # p.view("toma"): devuelve la 
 | `end` | isla del End con torres, cristales y el dragón | `won=True`: sin dragón, con portal y huevo |
 | `river` | río con puente, muelle, barca y peces | la toma `under` es bajo el agua |
 | `desert` | desierto con templo, oasis y esqueleto gigante | |
+| `sea_fortress` | Marea: fortaleza submarina con su guardiana, la manta farol | todo bajo el agua: `swim` |
+| `cove` | Marea: cala con muelle, puesto de nutrias mercaderes, sendero y arrecife | el agua llega a y = -0.1 |
 
 - `python -m minecraftframes stages lab` da los nombres de sitios, bloques, tomas y habitantes, y una foto de cada toma con los sitios marcados. Úsalo antes de escribir la escena.
 - Todos aceptan `life=False` (sin habitantes), `seed=` y, los de afuera, `time="sunset"`. Lo que se cambie después (`s.weather("rain")`, `s.world.set(...)`) funciona igual que en cualquier mundo.
-- `projects/escenarios/video.py` usa los 14, con una acción en cada uno: copia de ahí.
+- `projects/escenarios/video.py` usa los 14 del juego, con una acción en cada uno: copia de ahí.
 - Para añadir uno: una función con `@stage("nombre", "alias")` en `stages/`. Su docstring es lo que dice el comando.
+
+### Marea: el mundo propio del canal
+
+Personajes, criaturas, bloques, cielo y partículas de diseño original, pintados por código en `originals/`. No usan modelos ni texturas del juego. Se piden igual que los demás:
+
+- **Protagonistas**: `s.mob("lumo", pos)` y `s.mob("nerea", pos)`. Mercader: `otter`. Monturas: `woolly_pig` y `mist_horse`. Mar: `lantern_manta`, `lamp_fish`, `sail_fish`. `assets mobs lumo` dice sus variantes y `look lumo nerea` los dibuja.
+- **Objetos**: `reed_rod`, `shell_coin`, `glow_pearl`, `sea_melon`. **Bloques**: la lista está en `originals/blocks.py`; los cubos también vienen cortados, `dusk_brick[cut=low]`.
+- Fuera de `sea_fortress` y `cove`, `s.own_art = True` pone el cielo y las partículas de Marea.
+- `projects/marea/video.py` tiene una escena por acción: copia de ahí. Una criatura nueva es una función en `originals/creatures.py` y una línea en `CREATURES`.
 
 ### Mundo
 
@@ -117,6 +128,9 @@ s.build((-2, 0, -2), ["###\n#.#\n###", "###\n#.#\n###", "###\n###\n###"], {"#": 
   - Caballo: `variant="black", markings="whitedots", armor="diamond", saddle=True`. Llama: `armor="red"` es su alfombra. Nautilo: `armor=` y `saddle=`.
   - Oveja: `dye="pink"`. Pez tropical: `variant="typeB", dye=("blue", "yellow"), markings=2`. Creeper cargado: `variant="charged"`. Barca: `boat` o `chest_boat` con `variant="cherry"` (`bamboo` es la balsa).
 - **Montar**: `steve.sit_on(caballo, at=1)` lo sienta a su altura y gira con él. Vale para barcas, carros y cualquier criatura.
+- **Nadar**: `a.swim((4, -0.1, 15), at=0, seconds=5)` va por la superficie si no hay agua encima, y bucea si la hay (`under=True` o `False` lo fija). Su posición es el centro del cuerpo. También mueve a los peces.
+- **Pescar**: `line = a.fish((5, -0.1, 14), at=0.2, bite=3.4)` lanza, espera y saca un pez, que queda en `line.fish`. `catch=None`: no pica nada. Entre `at` y `bite`, al menos 1,4 s.
+- **Comerciar**: `a.trade(otter, give="shell_coin", get="glow_pearl", at=0.5)` dura 3 s. Nadar, pescar y comerciar valen para cualquiera con brazos.
 - Bloques: `fall(at, height=8)`, `light_fuse`. Objetos: `collect(by=steve, at=)`.
 - El dragón (`ender_dragon`) y las demás criaturas que vuelan se ponen con altura: `(0, 6, 0)`, y se llevan con `move`.
 
@@ -165,7 +179,8 @@ Con `v.scene(say="...")` cada escena dura lo que su frase y salen subtítulos pa
 | --- | --- |
 | `scene.py` | `Video`, `Scene`, `Camera`, transiciones |
 | `actors.py` | criaturas, jugadores, objetos, bloques sueltos |
-| `stages/` | los escenarios listos: `outdoors.py`, `indoors.py`, `depths.py` |
+| `stages/` | los escenarios listos: `outdoors.py`, `indoors.py`, `depths.py`, `marea.py` |
+| `originals/` | Marea: criaturas, bloques, objetos y pintura de texturas propios |
 | `world.py`, `blocks.py`, `furniture.py` | mundos y modelos de los bloques; muebles y otros de forma propia |
 | `mobs.py`, `molang.py`, `dragon.py`, `boats.py` | modelos y animaciones oficiales de las criaturas |
 | `raster.py`, `light.py`, `particles.py` | motor 3D, luz y color, partículas |

@@ -326,3 +326,66 @@ def test_gif(tmp_path):
         assert im.size[0] == 120 and im.n_frames == 5 and im.info["loop"] == 0
     with pytest.raises(RuntimeError, match="no scene 9"):
         render.gifs(tmp_path, scenes=[9])
+
+
+# ---------------------------------------------------------------------- Marea, the world of our own
+def test_marea_uses_no_picture_of_the_game(engine, monkeypatch):
+    from minecraftframes.originals.blocks import OWN
+    from minecraftframes.originals.creatures import CREATURES
+    from minecraftframes.originals.props import PROPS
+
+    def no(name):
+        raise AssertionError(f"{name} belongs to the game")
+
+    monkeypatch.setattr(assets, "image", no)
+    v = Video("t", captions=False)
+    s = v.scene(2)
+    s.own_art, s.world = True, World.flat(24, "clover_turf", under="loam")
+    for i, b in enumerate(OWN):
+        s.world.set((i % 8 - 4, 0, -2 - i // 8), b)
+    for i, (k, c) in enumerate(CREATURES.items()):
+        for look in c.looks:
+            assert len(s.mob(k, (i - 4, 2), variant=look).quads(0.3, s.textures))
+    for k in PROPS:
+        s.item(k, (0, 3))
+    s.break_block((-4, 0, -2), at=0.1)
+    s.burst("splash", (0, 1, 0), 0.1)
+    assert v.frame(0.4, engine).std() > 10
+
+
+def test_a_swimmer_lies_in_the_water_and_a_diver_too():
+    s = Video("t", captions=False).scene(3)
+    s.stage("cove", life=False)
+    for y, under in ((-0.1, False), (-3.0, True)):
+        a = s.mob("lumo", (-3, y, 15)).swim((3, y, 15), at=0, seconds=3)
+        assert a.swims[0][2] is under
+        q = a.quads(1.5, s.textures).p
+        assert np.ptp(q[..., 0]) > 1.4 > np.ptp(q[..., 2])
+        assert np.allclose(a.centre(1.5), (0, y, 15))
+
+
+def test_what_bites_hangs_from_the_line():
+    s = Video("t", captions=False).scene(5)
+    p = s.stage("cove", life=False)
+    a = s.mob("nerea", p["pier"])
+    line = a.fish((5, -0.1, 14.2), at=0, bite=2)
+    assert np.allclose(line.end(1.5), (5, -0.1, 14.2), atol=0.3)
+    assert not line.fish.visible(1.5) and line.fish.visible(2.5)
+    assert np.linalg.norm(line.end(4) - line.tip(4)) < 1.5
+    with pytest.raises(ValueError, match="later bite"):
+        a.fish((5, -0.1, 14.2), at=0, bite=1)
+
+
+def test_a_trade_changes_what_each_one_holds():
+    _, s = scene()
+    a, b = s.mob("lumo", (0, 0)), s.mob("otter", (0, 2))
+    a.trade(b, at=0)
+    assert a._holding(0.2).name == "shell_coin" == b._holding(1.0).name
+    assert a._holding(3).name == "glow_pearl" and b._holding(3) is None
+
+
+def test_who_rides_rises_with_the_gallop():
+    _, s = scene()
+    horse = s.mob("mist_horse", (-8, 0)).walk((8, 0), at=0, seconds=2)
+    a = s.mob("nerea", (0, 0)).sit_on(horse)
+    assert np.ptp([a.pos(t)[1] for t in np.linspace(0.5, 1.5, 20)]) > 0.08

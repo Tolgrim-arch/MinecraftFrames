@@ -11,6 +11,8 @@ from functools import lru_cache
 import numpy as np
 
 from minecraftframes import assets
+from minecraftframes.originals.blocks import OWN
+from minecraftframes.originals.blocks import model as own_model
 from minecraftframes.raster import BLEND, CUTOUT, FLAT, GLOW, TWOSIDED, WATER, Textures
 
 # directions: down, up, north (-z), south (+z), west (-x), east (+x)
@@ -82,8 +84,8 @@ def split(text: str) -> tuple[str, tuple[tuple[str, str], ...]]:
         name, states = "flower_pot", tuple(sorted((*states, ("plant", split(name.removeprefix("potted_"))[0]))))
     elif name in ("water_cauldron", "lava_cauldron"):
         name, states = "cauldron", tuple(sorted({"level": "3", "liquid": colour, **dict(states)}.items()))
-    if name not in ("air", "painting") and name not in table():
-        raise ValueError(assets.suggest(name, set(table()) | set(JAVA), "block"))
+    if name not in ("air", "painting") and name not in OWN and name not in table():
+        raise ValueError(assets.suggest(name, set(table()) | set(JAVA) | set(OWN), "block"))
     return name, states
 
 
@@ -95,6 +97,8 @@ def table() -> dict:
 def sound_of(name: str) -> str:
     """The family of sounds of a block: grass, stone, wood..."""
     n = split(name)[0]
+    if n in OWN:
+        return OWN[n].sound
     return table().get(n, {}).get("sound", "stone") if n != "air" else "stone"
 
 
@@ -197,7 +201,7 @@ def _glow(name: str, st: dict) -> int:
         return 3 * int(st.get("candles", 1)) if st.get("lit") == "true" else 0
     if name == "cauldron":
         return 15 if st.get("liquid") == "lava" and st.get("level", "0") != "0" else 0
-    return LIGHT.get(name, 0)
+    return OWN[name].light if name in OWN else LIGHT.get(name, 0)
 
 
 # ----------------------------------------------------------------------------- shapes
@@ -259,6 +263,8 @@ def _wood_texture(name: str, end: str) -> str:
 
 def _model(lib: Library, name: str, st: dict) -> tuple[list, bool, int]:
     """(quads, is it a full opaque cube, how much light it takes)."""
+    if name in OWN:
+        return own_model(lib, name, st)
     keys = _faces(name)
     glow = GLOW if name in FULLBRIGHT else 0
     grass, leaf = (*linear(lib.grass), 1), (*linear(lib.leaf), 1)

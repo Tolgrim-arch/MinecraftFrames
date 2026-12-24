@@ -173,12 +173,17 @@ def _assets(a) -> None:
         return
     if a.what == "blocks":
         from minecraftframes.blocks import JAVA, table
+        from minecraftframes.originals.blocks import OWN
 
-        names = {*table(), *JAVA}
+        names = {*table(), *JAVA, *OWN}
     elif a.what == "mobs":
         from minecraftframes.mobs import JAVA, catalogue, options
+        from minecraftframes.originals import creatures
 
-        names = set(catalogue()) | {"player"}
+        if len(a.word) == 1 and creatures.find(a.word[0]):
+            print(creatures.tell(a.word[0]))
+            return
+        names = set(catalogue()) | {"player"} | set(creatures.CREATURES)
         if len(a.word) == 1 and (a.word[0] in names or a.word[0] in JAVA):
             print(f"{a.word[0]}\n{options(a.word[0])}".strip())
             names = {n for n in names if n != a.word[0]}
@@ -186,7 +191,9 @@ def _assets(a) -> None:
                 return
             print("\nalso:", end=" ")
     elif a.what == "items":
-        names = assets.item_paths()
+        from minecraftframes.originals.props import PROPS
+
+        names = {*assets.item_paths(), *PROPS}
     elif a.what == "sounds":
         from minecraftframes.sound import definitions
 
@@ -220,6 +227,8 @@ def _look(a) -> None:
 
     from minecraftframes import Video, World, assets, overlay
     from minecraftframes.mobs import catalogue
+    from minecraftframes.originals import creatures
+    from minecraftframes.originals.props import PROPS
     from minecraftframes.raster import Engine
 
     v = Video("look", captions=False)
@@ -227,14 +236,16 @@ def _look(a) -> None:
         s = v.scene(1)
         s.world = World.flat(24)
         name, _, variant = n.partition(":")
-        if name == "player" or name in catalogue():
+        if creatures.find(name):
+            s.own_art, s.world = True, World.flat(24, "clover_turf", under="loam")
+        if name == "player" or name in catalogue() or creatures.find(name):
             more = [p.partition("=") for p in variant.split(",") if p]
             x = s.mob(name, (0, 0), **{k if eq else "variant": {"True": True, "true": True}.get(v, int(v) if v.isdigit() and k == "level" else v) if eq else k for k, eq, v in more})
-        elif name in assets.item_paths():
+        elif name in PROPS or name in assets.item_paths():
             x = s.item(name, (0, 0), face=30, turning=0)
         else:
             x = s.block(n, (0, 0))
-        s.camera.shot(x, max(1.9, 2.6 * x.reach / max(x.height, 0.1)), angle=30)
+        s.camera.shot(x, 2.2 if creatures.find(name) else max(1.9, 2.6 * x.reach / max(x.height, 0.1)), angle=30, height=0.7 if x.reach > 5 * x.height else 0.25)
     e, cells = Engine(360, 450, samples=2), []
     for s, n in zip(v.scenes, a.names, strict=True):
         im = s.render(0.3, e)
@@ -288,9 +299,10 @@ def _stages(a) -> None:
 
 def _bones(a) -> None:
     from minecraftframes.mobs import Model
+    from minecraftframes.originals.creatures import OwnModel, find
     from minecraftframes.raster import Textures
 
-    print(" ".join(Model(Textures(), a.mob).order))
+    print(" ".join((OwnModel if find(a.mob) else Model)(Textures(), a.mob).order))
 
 
 def _check(p: Path) -> int:

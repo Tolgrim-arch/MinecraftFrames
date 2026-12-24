@@ -58,9 +58,10 @@ def sky(h: float, *, dimension: str = "overworld", fog: tuple[float, float] | No
     return s
 
 
-def underwater(s: Sky) -> Sky:
-    c = (0.02, 0.10, 0.24)
-    return replace(s, fog=c, fog_start=2.0, fog_end=34.0, under=1.0, sun=tuple(a * b for a, b in zip(s.sun, (0.35, 0.6, 0.8), strict=True)), ambient=tuple(a * b for a, b in zip(s.ambient, (0.5, 0.8, 1.0), strict=True)))
+def underwater(s: Sky, colour: tuple[float, float, float] | None = None, far: tuple[float, float] | None = None) -> Sky:
+    """colour (linear) and far (where the water begins to hide things, and where nothing is seen): those of a river, unless they are given."""
+    c, (near, end) = colour or (0.02, 0.10, 0.24), far or (2.0, 34.0)
+    return replace(s, fog=c, zenith=c if colour else s.zenith, horizon=c if colour else s.horizon, fog_start=near, fog_end=end, under=1.0, sun=tuple(a * b for a, b in zip(s.sun, (0.35, 0.6, 0.8), strict=True)), ambient=tuple(a * b for a, b in zip(s.ambient, (0.5, 0.8, 1.0), strict=True)))
 
 
 @njit(cache=True, parallel=True)

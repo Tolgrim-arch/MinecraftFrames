@@ -9,6 +9,8 @@ import numpy as np
 from minecraftframes import assets
 from minecraftframes.raster import BLEND, CUTOUT, FLAT, GLOW, NOSHADOW, TWOSIDED, Quads, Textures
 
+SHEET = "textures/particle/particles"
+
 
 @dataclass
 class Burst:
@@ -30,7 +32,7 @@ class Burst:
     fade: bool = False
     spin: float = 0.0
     wobble: float = 0.0
-    image: str = "textures/particle/particles"
+    image: str | tuple = SHEET
     follow: object = None
 
     def quads(self, t: float, tx: Textures, right: np.ndarray, up: np.ndarray) -> Quads:
@@ -117,7 +119,7 @@ def burst(kind: str, pos, at: float, *, count: int = 20, spread: float = 0.4, se
                  k["cells"], k.get("gravity", 0.0), drag, tuple(colour or k.get("colour", (1, 1, 1))), k.get("flag", CUTOUT), floor, k.get("by_life", True), follow=follow)
 
 
-def bits(image_path: str, pos, at: float, *, count: int = 30, tint=(1, 1, 1), seed: int = 1, power: float = 1.0, floor: float = -1e9) -> Burst:
+def bits(image_path: str | tuple, pos, at: float, *, count: int = 30, tint=(1, 1, 1), seed: int = 1, power: float = 1.0, floor: float = -1e9) -> Burst:
     """Pieces of a block that breaks: small squares of its own texture."""
     r = np.random.default_rng(seed + int(at * 1000))
     v = r.uniform(-1, 1, (count, 3)) * (1.7 * power, 0.9 * power, 1.7 * power)
@@ -162,4 +164,4 @@ def weather(kind: str, centre, t: float, tx: Textures, right: np.ndarray, streng
     return Quads.make(quad[near], ((0, 1), (1, 1), (1, 0), (0, 0)), tex, tint=tint, flag=BLEND | FLAT | TWOSIDED | NOSHADOW, light=(0.9, 0.1, 1.0))
 
 
-__all__ = ["KINDS", "Burst", "bits", "burst", "explosion", "weather"]
+__all__ = ["KINDS", "SHEET", "Burst", "bits", "burst", "explosion", "weather"]
