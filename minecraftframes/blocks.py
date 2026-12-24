@@ -302,7 +302,7 @@ def _model(lib: Library, name: str, st: dict) -> tuple[list, bool, int]:
         t = [T(k) for k in keys]
         kind = st.get("type", st.get("half", "bottom"))
         return (box(0, 0, 0, 16, 16, 16, t), True, 15) if kind == "double" else (box(0, 8, 0, 16, 16, 16, t) if kind == "top" else box(0, 0, 0, 16, 8, 16, t), False, 0)
-    if name.endswith("_fence") or name.endswith("_wall"):
+    if name.endswith(("_fence", "_wall")):
         wall = name.endswith("_wall")
         t = T(keys[2])
         links = st.get("links", "")
@@ -324,7 +324,7 @@ def _model(lib: Library, name: str, st: dict) -> tuple[list, bool, int]:
         else:
             out += [x for a, y in bars for x in box(a, y, 7, 14, y + 3, 9, t)] + box(6, 9, 7, 10, 12, 9, t)
         return turn(out, q), False, 0
-    if name.endswith("glass_pane") or name.endswith("bars"):
+    if name.endswith(("glass_pane", "bars")):
         t = T(keys[2])
         links = st.get("links", "") or "nswe"
         f = BLEND | TWOSIDED if "stained" in name else CUTOUT | TWOSIDED

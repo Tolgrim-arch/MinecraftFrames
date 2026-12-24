@@ -11,7 +11,6 @@ dependencies = ["numpy>=1.26", "numba>=0.60", "Pillow>=10", "imageio-ffmpeg>=0.5
 
 [project.optional-dependencies]
 voice = ["edge-tts"]
-asr = ["faster-whisper"]
 dev = ["pytest", "ruff"]
 
 [project.scripts]
@@ -23,3 +22,6 @@ include = ["minecraftframes*"]
 [tool.ruff]
 line-length = 190
 extend-exclude = ["build"]
+
+[tool.ruff.lint]
+ignore = ["RUF046"]

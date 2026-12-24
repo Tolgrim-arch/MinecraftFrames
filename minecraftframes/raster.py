@@ -166,7 +166,7 @@ def _setup(p, uv, light, flag, M, W, H, out, info, only_blend):
         if blend != only_blend:
             continue
         lo = True
-        x0 = y0 = z0 = 0
+        x0 = y0 = 0
         for i in range(4):
             X, Y, Z = p[q, i, 0], p[q, i, 1], p[q, i, 2]
             a = M[0, 0] * X + M[0, 1] * Y + M[0, 2] * Z + M[0, 3]
@@ -352,7 +352,7 @@ def _sky(dx, dy, dz, S, cloud, sunpix, moonpix, eye, t, out):
         for c in range(3):
             out[c] += S[3 + c] * halo * abs(S[25]) * (0.25 if S[25] < 0 else 1)
         if glow > 0.9:                                                         # the square disc
-            ax, ay, az = S[2], 0.0, -S[0]
+            ax, _ay, az = S[2], 0.0, -S[0]
             n = math.sqrt(ax * ax + az * az) + 1e-9
             ax, az = ax / n, az / n
             bx, by, bz = S[1] * az, S[2] * ax - S[0] * az, -S[1] * ax

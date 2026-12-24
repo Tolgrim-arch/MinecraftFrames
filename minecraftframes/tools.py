@@ -23,9 +23,3 @@ def ffmpeg() -> str:
         return get_ffmpeg_exe()
     except (ImportError, RuntimeError):
         raise RuntimeError("ffmpeg not found: run `python -m minecraftframes setup`") from None
-
-
-def require(name: str) -> str:
-    if name != "ffmpeg":
-        raise RuntimeError(f"MinecraftFrames only uses ffmpeg, not {name}")
-    return ffmpeg()

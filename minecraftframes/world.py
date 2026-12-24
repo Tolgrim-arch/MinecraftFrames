@@ -186,7 +186,7 @@ class World:
         return self.names[n]
 
     def fill(self, a, b, block: str, *, at: float | None = None, hollow: bool = False, keep: bool = False) -> World:
-        """All the cells between two corners, both included. hollow: only the walls. keep: only where there was air."""
+        """All the cells between two corners, both included. hollow: only the four walls, without floor or ceiling. keep: only where there was air."""
         lo, hi = [min(p, q) for p, q in zip(a, b, strict=True)], [max(p, q) for p, q in zip(a, b, strict=True)]
         if at is None and not hollow:
             n = self._number(block)
@@ -198,7 +198,7 @@ class World:
         for x in range(math.floor(lo[0]), math.floor(hi[0]) + 1):
             for y in range(math.floor(lo[1]), math.floor(hi[1]) + 1):
                 for z in range(math.floor(lo[2]), math.floor(hi[2]) + 1):
-                    if hollow and not (x in (lo[0], hi[0]) or y in (lo[1], hi[1]) or z in (lo[2], hi[2])):
+                    if hollow and not (x in (lo[0], hi[0]) or z in (lo[2], hi[2])):
                         continue
                     if not keep or self.get((x, y, z)) == "air":
                         self.set((x, y, z), block, at=at)
@@ -256,6 +256,16 @@ class World:
         self.fill((x, y, z), (x, y + height - 1, z), log)
         return self
 
+    def mow(self, pos=(0, 0), radius: float = 6.0) -> World:
+        """Take away grass and flowers around (x, z), so that nothing covers what is filmed there."""
+        x0, z0 = float(pos[0]), float(pos[-1])
+        soft = np.array([i > 0 and _soft(n) and split(n)[0] != "water" for i, n in enumerate(self.names)])
+        X, _, Z = self.size
+        xx, zz = np.meshgrid(np.arange(X) + self.origin[0] + 0.5 - x0, np.arange(Z) + self.origin[2] + 0.5 - z0, indexing="ij")
+        self.base[soft[self.base] & (np.hypot(xx, zz) <= radius)[:, None, :]] = 0
+        self.version += 1
+        return self
+
     # ------------------------------------------------------------------ made worlds
     @classmethod
     def flat(cls, size: int = 64, ground: str = "grass", *, under: str = "dirt", depth: int = 3, height: int = 24, biome: str = "plains", plants: float = 0.0, seed: int = 1) -> World:
@@ -264,13 +274,13 @@ class World:
         w.base[:, : depth - 1] = w._number(under)
         w.base[:, depth - 1] = w._number(ground)
         if plants:
-            _plants(w, plants, seed)
+            _plants(w, plants, seed, clear=5.0)
         w.version += 1
         return w
 
     @classmethod
     def terrain(cls, kind: str = "plains", size: int = 96, *, seed: int = 1, height: int = 40, hills: float | None = None, clear: float = 7.0) -> World:
-        """A landscape. clear: radius around (0, 0) that stays flat, at y = 0, to act on it.
+        """A landscape. clear: radius around (0, 0) that stays flat, at y = 0, and almost without plants, to act on it.
         kinds: plains, forest, birch, taiga, snowy, desert, savanna, cherry, badlands, beach, mushroom, nether, end, superflat."""
         if kind not in KINDS:
             raise ValueError(f"no landscape {kind!r}: use {', '.join(KINDS)}")
@@ -310,7 +320,7 @@ class World:
                 placed.append((x, z))
                 w.tree((x, int(h[x + size // 2, z + size // 2]), z), tree, int(rng.integers(4, 7)), seed)
         if plants:
-            _plants(w, plants, seed, kind)
+            _plants(w, plants, seed, kind, clear)
         return w
 
     # ------------------------------------------------------------------ reading
@@ -401,7 +411,8 @@ def _soft(block: str) -> bool:
     return n in PLANTS or n in TALL or n in CARPETS or n.endswith(("_sapling", "_carpet")) or n in ("water", "torch", "pink_petals", "wildflowers", "waterlily", "vine")
 
 
-def _plants(w: World, share: float, seed: int, kind: str = "plains") -> None:
+def _plants(w: World, share: float, seed: int, kind: str = "plains", clear: float = 0.0) -> None:
+    """Few and low ones where it is acted: between the camera and a mob, a clump of grass covers the whole picture."""
     rng = np.random.default_rng(seed + 5)
     mix = {"desert": ["deadbush", "cactus"], "badlands": ["deadbush", "cactus"], "mushroom": ["red_mushroom", "brown_mushroom"], "nether": ["fire", "crimson_roots", "crimson_fungus"],
            "cherry": ["short_grass", "short_grass", "pink_petals", "pink_tulip"], "taiga": ["fern", "short_grass", "large_fern"], "savanna": ["short_grass", "tall_grass"]}.get(
@@ -414,6 +425,9 @@ def _plants(w: World, share: float, seed: int, kind: str = "plains") -> None:
             continue
         p = mix[int(rng.integers(len(mix)))]
         y = col[-1] + 1
+        near_act = math.hypot(x + w.origin[0], z + w.origin[2]) / max(clear, 1e-6)
+        if near_act < 1 and (rng.random() > 0.3 or near_act < 0.4 or p in ("tall_grass", "large_fern", "cactus", "fire")):
+            continue
         if p == "cactus":
             near = w.base[max(0, x - 1) : x + 2, y, max(0, z - 1) : z + 2]
             if not near.any():

@@ -188,7 +188,7 @@ class _Parser:
             f = name[5:]
             if m := re.fullmatch(r"ease_(in_out|in|out)_(\w+)", f):
                 g = _smooth(m[2], m[1])
-                return lambda e: (lambda a, b, k: a + (b - a) * g(max(0.0, min(1.0, k))))(*(_num(z(e)) for z in args))
+                return lambda e: (lambda a, b, k: a + (b - a) * g(max(0.0, min(1.0, k))))(*(_num(z(e)) for z in args))  # noqa: PLC3002
             fn = MATH.get(f)
             if not fn:
                 raise ValueError(f"molang: no function {name}")

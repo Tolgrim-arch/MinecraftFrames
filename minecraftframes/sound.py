@@ -51,7 +51,7 @@ def check_name(name: str) -> str:
         from minecraftframes.music import synth
 
         if name[len(SYNTH) :] not in synth.EVENTS:
-            raise ValueError(assets.suggest(name[len(SYNTH) :], synth.EVENTS, "synth sound"))
+            raise ValueError(assets.suggest(name[len(SYNTH) :], synth.EVENTS, "synth"))
         return name
     if name in definitions() and _files(name):
         return name
@@ -97,8 +97,10 @@ def sample(cue: Cue, seed: int) -> np.ndarray:
     files = _files(cue.name)
     f, vol, pitch = files[int(r.integers(len(files)))]
     x = resample(load(f), cue.pitch * pitch)
-    peak = float(np.abs(x).max()) or 1.0
-    return x * vol * cue.volume * min(1.0, 0.75 / peak) if peak > 0.75 else x * vol * cue.volume
+    e = np.abs(x)
+    loud = math.sqrt(float((x[e > 0.1 * e.max()] ** 2).mean())) if len(x) and e.max() > 0 else 1.0
+    gain = min(0.2 / loud, 1.8 / float(e.max() or 1.0), 20.0)                 # the files of the game go from a whisper to a roar: all to the same strength, and `volume` decides
+    return np.tanh(x * gain) * math.sqrt(vol) * cue.volume
 
 
 def read_audio(path: Path) -> np.ndarray:
@@ -154,7 +156,7 @@ def mix(duration: float, cues: list[Cue], voice: list[tuple[float, Path]] = (), 
         k = min(n, round(fade * SR))
         m[-k:] *= np.linspace(1, 0, k)[:, None] ** 1.5
         mu = m * (1 - duck)[:, None]
-    return {"effects": fx * 0.55, "voice": vo, "music": mu}
+    return {"effects": fx * 0.75, "voice": vo, "music": mu}
 
 
 def master(tracks: dict[str, np.ndarray], out: Path) -> dict:
@@ -169,7 +171,7 @@ def master(tracks: dict[str, np.ndarray], out: Path) -> dict:
         return {"lufs": None, "peak": 0.0}
     x = x / max(1.0, np.abs(x).max())
     for _ in range(3):                                                         # the limiter takes a little loudness away: it is given back
-        y = _limit(x * 10 ** ((LUFS - before["lufs"]) / 20), 10 ** (-1.3 / 20))
+        y = _limit(x * 10 ** ((LUFS - before["lufs"]) / 20), 10 ** (-1.9 / 20))
         _write(out, y)
         got = measure(out)
         if got["lufs"] is None or abs(got["lufs"] - LUFS) < 0.4:

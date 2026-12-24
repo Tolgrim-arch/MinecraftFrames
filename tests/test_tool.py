@@ -1,0 +1,211 @@
+"""What has to keep working: the language of video.py, the exactness of the timing, and that the picture and the sound come out."""
+
+import math
+
+import numpy as np
+import pytest
+
+from minecraftframes import Video, World, assets, cli, font, molang, overlay, render, sound
+from minecraftframes.raster import Engine
+
+pytestmark = pytest.mark.skipif(not assets.installed(), reason="run `python -m minecraftframes setup`")
+
+
+@pytest.fixture(scope="module")
+def engine():
+    return Engine(180, 320, samples=1, shadow_size=512)
+
+
+def scene(seconds=4.0, **k):
+    v = Video("t", **k)
+    s = v.scene(seconds)
+    s.world = World.flat(24)
+    return v, s
+
+
+def test_words_are_times():
+    v = Video("t")
+    s = v.scene(say="El cerdo vio otro cerdo, y explotó.")
+    first, second = s.time("cerdo"), s.time("cerdo#2")
+    assert 0 < first < second < s.time("explotó") < s.seconds
+    assert s.time("EXPLOTO+0.5") == pytest.approx(s.time("explotó") + 0.5)
+    assert s.time("otro cerdo") == s.time("otro")
+    assert s.time("end-1") == pytest.approx(s.seconds - 1)
+    with pytest.raises(ValueError, match="It says"):
+        s.time("vaca")
+
+
+@pytest.mark.parametrize("style", ["engine", "arcade", "curious", "tension"])
+def test_bars_are_whole_frames(style):
+    v = Video("t", music=style)
+    for _ in range(3):
+        v.scene(beats=4)
+    assert v.frames == pytest.approx(v.duration * v.fps, abs=1e-6)
+    assert v.scenes[2].beat(0) == pytest.approx(0, abs=1e-6)
+    assert len(render.song(v)) >= v.duration * sound.SR - 1
+
+
+def test_walk_arrives_and_looks_ahead():
+    _, s = scene()
+    a = s.mob("zombie", (0, 0)).walk((3, 0), (3, 2), at=1, seconds=2)
+    assert a.pos(1) == pytest.approx([0, 0, 0])
+    assert a.pos(3) == pytest.approx([3, 0, 2])
+    assert a.yaw(1.8) % 360 == pytest.approx(270)                              # east
+    assert a.yaw(3) % 360 == pytest.approx(0)                                  # south
+    assert s.steps
+
+
+def test_world_changes_only_from_its_second():
+    _, s = scene()
+    s.place((1, 0, 0), "stone", at=1)
+    s.break_block((1, 0, 0), at=2, seconds=1)
+    assert [s.world.get((1, 0, 0), t) for t in (0.5, 1.5, 2.9, 3.0)] == ["air", "stone", "stone", "air"]
+    s.explode((5, 0, 5), at=1, power=2)
+    assert s.world.get((5, -1, 5), 0) != "air" == s.world.get((5, -1, 5), 1)
+
+
+def test_feet_are_on_the_highest_block():
+    _, s = scene()
+    s.world.fill((2, 0, -1), (4, 0, 1), "stone")
+    a = s.mob("zombie", (0, 0)).walk((3, 0), at=0, seconds=3)
+    assert a.pos(1)[1] == pytest.approx(0)
+    assert a.pos(1.9)[1] == pytest.approx(1)
+    b = s.player((1.75, 0.5))                                                  # over the edge: it does not sink
+    assert b.pos(2)[1] == pytest.approx(1)
+
+
+def test_hollow_is_only_walls():
+    w = World.flat(16).fill((-2, 0, -2), (2, 0, 2), "oak_fence", hollow=True)
+    assert w.get((0, 0, 0)) == "air"
+    assert w.get((2, 0, 0)).startswith("oak_fence")
+
+
+def test_frames_do_not_depend_on_the_order(engine):
+    v, s = scene()
+    c = s.mob("creeper", (0, 0)).walk((2, 0), at=0)
+    s.explode(c, at=2)
+    s.camera.shot(c, "full")
+    a = v.frame(2.3, engine)
+    v.frame(0.0, engine)
+    assert np.array_equal(a, v.frame(2.3, engine))
+    assert a.std() > 10
+
+
+def test_shot_keeps_the_actor_in_the_picture():
+    for kind in ("creeper", "pig", "ender_dragon", "chicken", "ghast"):
+        _, s = scene()
+        a = s.mob(kind, (0, 4, 0))
+        s.camera.shot(a, "full", angle=40)
+        x, y, d = s.on_screen(a.centre(0), 0)
+        assert d > 0
+        assert 0.4 < x < 0.6
+        assert 0.3 < y < 0.6
+
+
+@pytest.mark.parametrize("make", [
+    lambda s: s.player((0, 0)).hold("diamond_sword").wave(0).point(0).nod(0).shake(0).cheer(0).sit(0).sneak(0).dance(0),
+    lambda s: s.mob("villager", (0, 0), profession="librarian").say(at=0).hurt(0),
+    lambda s: s.mob("sheep", (0, 0), dye="red", baby=True).tremble(0).pose({"head": (0, 30, 0)}, at=0),
+    lambda s: s.item("diamond", (0, 0)).collect(s.player((1, 1)), at=1),
+    lambda s: s.block("tnt", (0, 0)).fall(0, height=5).light_fuse(0),
+    lambda s: s.mob("ender_dragon", (0, 5, 0)).look_at("camera"),
+    lambda s: s.mob("wolf", (0, 0)).state(is_angry=1).sit(0).spin(0).grow(2, at=0),
+])
+def test_everything_the_guide_names_is_drawn(engine, make):
+    v, s = scene()
+    make(s)
+    s.weather("rain")
+    s.build((-2, 0, -5), ["###\n#.#", "###\n#.#"], {"#": "oak_planks", ".": "air"}, at=0.1)
+    s.light((0, 2, 2), "#FF8040", power=3)
+    s.place_time("night").place_time("dawn", at=1, seconds=2)
+    s.hearts([(0, 20), (1, 3)], food=12)
+    s.hotbar(["diamond_sword", ("tnt", 12)], selected=1)
+    s.toast("Hola", "diamond")
+    s.tooltip("Espada", ["Daño"], y=0.4)
+    s.bossbar("Dragón", [(0, 1), (3, 0)])
+    s.chat([(0, "<Steve> hola")])
+    s.crosshair()
+    s.text(lambda t: f"{t:.1f}", enter="type")
+    s.camera.shake(0, power=2).orbit((0, 1, 0), at=1, seconds=2).zoom(30, at=2)
+    assert v.frame(0.5, engine).shape == (320, 180, 3)
+    assert s.all_cues()
+
+
+@pytest.mark.parametrize("kind", ["cut", "fade", "flash", "blocks", "pixels", "portal", "zoom"])
+def test_transitions(engine, kind):
+    v, s = scene(1)
+    n = v.scene(1, transition=kind)
+    n.world = s.world
+    for t in (0.95, 1.0, 1.05):
+        assert v.frame(t, engine).shape == (320, 180, 3)
+
+
+def test_check_finds_what_is_wrong():
+    v, s = scene(2)
+    s.world.fill((-1, 0, -1), (1, 3, 1), "stone")
+    s.mob("pig", (0, 0, 0))
+    s.camera.go((0.5, 1.5, 0.5), (5, 1, 5))
+    s.text("Un texto muy largo que no cabe", size=30, lines=1)
+    s.text("tarde", at=9)
+    found = " ".join(str(p) for p in render.check(v))
+    for text in ("camera is inside", "pig is inside", "cut by the edge", "begins at 9.00"):
+        assert text in found
+
+
+@pytest.mark.parametrize(("call", "hint"), [
+    (lambda s: s.mob("creper", (0, 0)), "creeper"), (lambda s: s.item("diamnd", (0, 0)), "diamond"), (lambda s: s.world.set((0, 0, 0), "ston"), "stone"),
+    (lambda s: s.sound("random.explod", 0), "random.explode"), (lambda s: s.burst("hart", (0, 0, 0)), "heart"),
+])
+def test_errors_carry_the_answer(call, hint):
+    with pytest.raises(ValueError, match=hint):
+        call(scene()[1])
+
+
+def test_letters_of_spanish():
+    assert font.known("¿Qué pasó, ñandú? ¡ÁÉÍÓÚÜÑ 100% ºC — «x»") in ("", "«»", "—", "—«»", "«»—")
+    lines, size = overlay.fit("Una frase bastante larga para la pantalla", None, 900)
+    assert len(lines) <= 3
+    assert max(font.width(x) for x in lines) * size <= 900
+
+
+def test_molang():
+    env = molang.Env(life_time=2.0)
+    assert molang.value("math.cos(query.life_time * 90) * 2 + 1", env) == pytest.approx(-1)
+    assert molang.value("query.life_time > 1 ? 5 : 6", env) == 5
+
+
+def test_sound_is_loud_and_placed(tmp_path):
+    v, s = scene(3)
+    s.sound("random.explode", 1.0)
+    f = tmp_path / "a.wav"
+    info = render.audio(v, f)
+    x = np.abs(sound.read_audio(f)).max(1)
+    assert np.argmax(x > 0.05) / sound.SR == pytest.approx(1.0, abs=0.03)
+    assert info["peak"] < 0
+    assert -18 < info["lufs"] < -12
+
+
+def test_voice_is_cut_by_scenes(tmp_path):
+    from minecraftframes import voice
+
+    (tmp_path / "audio").mkdir()
+    t = np.arange(int(sound.SR * 1.2)) / sound.SR
+    talk = np.sin(2 * math.pi * 180 * t) * (0.5 + 0.5 * np.sin(2 * math.pi * 4 * t)) * 0.5
+    x = np.concatenate([talk, np.zeros(sound.SR), talk])
+    sound._write(tmp_path / "audio" / "voice.wav", np.stack([x, x], 1))
+    files = voice.split_recording(tmp_path, ["Hola a todos.", "Chao a todos."])
+    lengths = [len(sound.read_audio(f)) / sound.SR for f in files]
+    assert lengths == pytest.approx([1.4, 1.4], abs=0.35)
+    words, _, f = voice.Narration(tmp_path).scene(1, "Hola a todos.")
+    assert len(words) == 3
+    assert f == files[0]
+
+
+def test_new_project_works(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["new", "mi-video"]) == 0
+    assert cli.main(["check", "mi-video"]) == 0
+    assert cli.main(["render", "mi-video", "--span", "0-0.2", "--workers", "1"]) == 0
+    assert (tmp_path / "projects/mi-video/build/mi-video-part.mp4").stat().st_size > 1000
+    assert cli.main(["render", "otro"]) == 1
+    assert "mi-video" in capsys.readouterr().err

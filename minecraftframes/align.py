@@ -1,25 +1,16 @@
-"""Word-level timing.
+"""When each word of a recording is said, without internet or models.
 
-Two paths, same output (`list[Word]`):
-
-1. **ASR + script** (`transcribe`): an optional speech recognizer (faster-whisper or vosk, if installed and
-   its model is available) gives word timestamps; `match_to_script` then maps them onto the script so
-   every script word has a time and its exact spelling/punctuation.
-2. **Script-only forced alignment** (`align_script`), stdlib only and offline: silences are matched to the
-   script's punctuation/pauses, and inside every spoken phrase the words are placed on detected syllable
-   nuclei (vowel energy peaks), splitting at the energy valleys between them.
+The script is known, so nothing has to be recognized: silences are matched to its punctuation, and inside each phrase the words are placed on the syllables that are heard.
 """
 
 from __future__ import annotations
 
-import json
 import math
-import os
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 
 from minecraftframes.audio import envelopes, frame_features, load_pcm, smooth
-from minecraftframes.text import ScriptWord, normalize, phone_classes, spoken_units, tokenize_script
+from minecraftframes.text import ScriptWord, phone_classes, spoken_units, tokenize_script
 
 
 def _weight(text: str) -> float:
@@ -339,140 +330,10 @@ def align_script(audio: str | Path, script: str, *, method: str = "hmm") -> list
     return out
 
 
-# ----------------------------------------------------------------------------- ASR (optional) + script matching
-def asr_words(audio: str | Path, *, language: str = "es", model: str = "small", backend: str = "auto") -> list[Word]:
-    """Speech-to-text with per-word timestamps through an optional engine.
-
-    backend: "faster-whisper" (pip install faster-whisper; model from a local path or the HF hub),
-             "vosk" (pip install vosk; `model` must be a local model directory) or "auto".
-    """
-    errors = []
-    if backend in ("auto", "faster-whisper"):
-        try:
-            from faster_whisper import WhisperModel  # type: ignore
-
-            from minecraftframes.models import find_model
-
-            local = find_model(model)
-            # never reach the network unless explicitly allowed: offline and reproducible by default
-            m = WhisperModel(local or model, device="cpu", compute_type="int8",
-                             local_files_only=local is None and not os.environ.get("VECTORFRAMES_ALLOW_DOWNLOAD"))
-            import numpy as np  # faster-whisper dependency
-
-            pcm, _sr = load_pcm(audio, sample_rate=16000, force=True)  # our ffmpeg decode, avoids PyAV version issues
-            segs, _ = m.transcribe(np.asarray(pcm, dtype=np.float32) / 32768.0, language=language, word_timestamps=True,
-                                   vad_filter=False)
-            out = []
-            for si, seg in enumerate(segs):
-                for w in seg.words or []:
-                    out.append(Word(w.word.strip(), round(w.start, 3), round(w.end, 3), si, source="asr"))
-            return out
-        except Exception as exc:  # noqa: BLE001 - report every engine failure together
-            errors.append(f"faster-whisper: {exc}")
-    if backend in ("auto", "vosk"):
-        try:
-            import vosk  # type: ignore
-
-            samples, sr = load_pcm(audio)
-            rec = vosk.KaldiRecognizer(vosk.Model(model), sr)
-            rec.SetWords(True)
-            raw = samples.tobytes()
-            res = []
-            for i in range(0, len(raw), 8000):
-                if rec.AcceptWaveform(raw[i:i + 8000]):
-                    res.append(json.loads(rec.Result()))
-            res.append(json.loads(rec.FinalResult()))
-            return [Word(w["word"], w["start"], w["end"], si, source="asr") for si, r in enumerate(res) for w in r.get("result", [])]
-        except Exception as exc:  # noqa: BLE001
-            errors.append(f"vosk: {exc}")
-    raise RuntimeError("no speech recognizer available (" + "; ".join(errors) + ")")
-
-
-def match_to_script(asr: list[Word], script: str) -> list[Word]:
-    """Map recognized words onto the script (edit-distance alignment); unmatched script words are interpolated."""
-    sw = tokenize_script(script)
-    a = [normalize(w.text) for w in asr]
-    n, m = len(sw), len(a)
-
-    def sub(i: int, j: int) -> float:
-        x, y = sw[i].norm, a[j]
-        if x == y:
-            return 0.0
-        if x[:4] == y[:4] or (len(x) > 3 and (x in y or y in x)):
-            return 0.5
-        return 1.2
-
-    D = [[0.0] * (m + 1) for _ in range(n + 1)]
-    for i in range(1, n + 1):
-        D[i][0] = i
-    for j in range(1, m + 1):
-        D[0][j] = j
-    for i in range(1, n + 1):
-        for j in range(1, m + 1):
-            D[i][j] = min(D[i - 1][j - 1] + sub(i - 1, j - 1), D[i - 1][j] + 1, D[i][j - 1] + 1)
-    pairs: dict[int, int] = {}
-    i, j = n, m
-    while i > 0 and j > 0:
-        if D[i][j] == D[i - 1][j - 1] + sub(i - 1, j - 1):
-            if sub(i - 1, j - 1) < 1.0:
-                pairs[i - 1] = j - 1
-            i, j = i - 1, j - 1
-        elif D[i][j] == D[i - 1][j] + 1:
-            i -= 1
-        else:
-            j -= 1
-    out: list[Word] = []
-    for k, w in enumerate(sw):
-        if k in pairs:
-            r = asr[pairs[k]]
-            out.append(Word(w.text, r.start, r.end, w.sentence, w.pause_after, w.question, w.exclaim, "asr"))
-        else:
-            out.append(Word(w.text, -1, -1, w.sentence, w.pause_after, w.question, w.exclaim, "interpolated"))
-    # interpolate runs of unmatched words by syllable weight
-    k = 0
-    while k < len(out):
-        if out[k].start >= 0:
-            k += 1
-            continue
-        e = k
-        while e < len(out) and out[e].start < 0:
-            e += 1
-        t0 = out[k - 1].end if k > 0 else (out[e].start - 0.3 * (e - k) if e < len(out) else 0.0)
-        t1 = out[e].start if e < len(out) else t0 + 0.3 * (e - k)
-        t0 = max(0.0, t0)
-        units = [spoken_units(w.text) for w in out[k:e]]
-        tot, c = sum(units), 0
-        for idx, u in zip(range(k, e), units, strict=True):
-            out[idx].start = round(t0 + (t1 - t0) * c / tot, 3)
-            c += u
-            out[idx].end = round(t0 + (t1 - t0) * c / tot, 3)
-        k = e
-    return out
-
-
-def transcribe(audio: str | Path, script: str | None = None, *, language: str = "es", model: str = "small",
-               backend: str = "auto") -> tuple[list[Word], str]:
-    """Word timings for `audio`. Returns (words, method).
-
-    With an ASR engine available the recognition is matched to `script` (if given).
-    Without one, a `script` is required and offline forced alignment is used.
-    """
-    if backend != "align":
-        try:
-            rec = asr_words(audio, language=language, model=model, backend=backend)
-            return (match_to_script(rec, script) if script else rec), "asr+script" if script else "asr"
-        except RuntimeError:
-            if backend != "auto":
-                raise
-    if not script:
-        raise RuntimeError("no speech recognizer installed: pass the script (offline alignment) or install faster-whisper/vosk")
-    return align_script(audio, script), "align"
-
-
 def estimate_words(script: str, *, wpm: float = 160, start: float = 0.1) -> list[Word]:
     """Plausible word times for a script that has not been recorded yet (animatics, length checks).
 
-    `wpm` is the overall pace including pauses. Replace these times with `intake` once the voice exists.
+    `wpm` is the overall pace including pauses. They are replaced when the voice exists.
     """
     toks = tokenize_script(script)
     if not toks:
@@ -487,31 +348,3 @@ def estimate_words(script: str, *, wpm: float = 160, start: float = 0.1) -> list
         out.append(Word(w.text, round(t, 3), round(t + u * per, 3), w.sentence, w.pause_after, w.question, w.exclaim, "estimate"))
         t += u * per + g
     return out
-
-
-def save_words(words: list[Word], path: str | Path, *, method: str = "") -> Path:
-    p = Path(path)
-    p.write_text(json.dumps({"method": method, "words": [asdict(w) for w in words]}, ensure_ascii=False, indent=1), encoding="utf-8")
-    return p
-
-
-def load_words(path: str | Path) -> list[Word]:
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
-    return [Word(**w) for w in data["words"]]
-
-
-def to_srt(words: list[Word], *, max_words: int = 3) -> str:
-    """One cue per short group of words (or per word with max_words=1)."""
-    def ts(t: float) -> str:
-        ms = round(t * 1000)
-        return f"{ms // 3600000:02}:{ms // 60000 % 60:02}:{ms // 1000 % 60:02},{ms % 1000:03}"
-
-    cues, cur = [], []
-    for w in words:
-        cur.append(w)
-        if len(cur) >= max_words or w.pause_after > 0:
-            cues.append(cur)
-            cur = []
-    if cur:
-        cues.append(cur)
-    return "\n".join(f"{i}\n{ts(c[0].start)} --> {ts(c[-1].end)}\n{' '.join(w.text for w in c)}\n" for i, c in enumerate(cues, 1))

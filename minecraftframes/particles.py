@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -78,7 +77,7 @@ def _cells(row: int, cols) -> list:
 SMOKE = _cells(0, range(7, -1, -1))
 KINDS = {
     "smoke": {"cells": SMOKE, "life": (0.8, 1.6), "speed": 0.35, "up": 0.7, "size": (0.25, 0.5), "colour": (0.13, 0.13, 0.13), "drag": 1.0},
-    "poof": {"cells": SMOKE, "life": (0.5, 1.0), "speed": 1.4, "up": 0.3, "size": (0.3, 0.6), "colour": (0.85, 0.85, 0.85), "drag": 3.0},
+    "poof": {"cells": SMOKE, "life": (0.5, 1.0), "speed": 1.4, "up": 0.3, "size": (0.3, 0.6), "colour": (0.5, 0.5, 0.5), "drag": 3.0},
     "flame": {"cells": _cells(3, [0]), "life": (0.5, 1.0), "speed": 0.2, "up": 0.6, "size": (0.12, 0.25), "flag": CUTOUT | GLOW, "kind": "shrink"},
     "soul": {"cells": _cells(3, [2]), "life": (0.5, 1.0), "speed": 0.2, "up": 0.6, "size": (0.12, 0.25), "flag": CUTOUT | GLOW, "kind": "shrink"},
     "lava": {"cells": _cells(3, [1]), "life": (0.7, 1.4), "speed": 1.8, "up": 3.0, "size": (0.1, 0.2), "gravity": 9.0, "flag": CUTOUT | GLOW},
@@ -127,7 +126,7 @@ def explosion(pos, at: float, power: float = 3.0, seed: int = 1) -> list[Burst]:
     n = int(9 * power)
     p = np.asarray(pos, float) + r.normal(0, power * 0.33, (n, 3))
     g = r.uniform(0.55, 1.0, n)
-    puffs = Burst("explosion", at + r.uniform(0, 0.28, n), p, np.zeros((n, 3)), r.uniform(0.4, 0.75, n), r.uniform(1.4, 3.0, n) * power / 3, _cells(10, range(16)), colour=(1.15, 1.1, 1.05), flag=BLEND | GLOW)
+    puffs = Burst("explosion", at + r.uniform(0, 0.28, n), p, np.zeros((n, 3)), r.uniform(0.4, 0.75, n), r.uniform(1.4, 3.0, n) * power / 3, _cells(10, range(16)), colour=(0.8, 0.76, 0.72), flag=BLEND | GLOW)
     puffs.size *= g
     return [puffs, burst("smoke", pos, at + 0.05, count=int(26 * power), spread=power * 0.45, seed=seed, size=2.0, speed=2.2, colour=(0.2, 0.2, 0.2)),
             burst("poof", pos, at, count=int(18 * power), spread=power * 0.3, seed=seed + 1, size=1.7, speed=3.0), burst("lava", pos, at, count=int(6 * power), spread=0.4, seed=seed, speed=1.8)]
@@ -158,4 +157,3 @@ def weather(kind: str, centre, t: float, tx: Textures, right: np.ndarray, streng
 
 
 __all__ = ["KINDS", "Burst", "bits", "burst", "explosion", "weather"]
-_ = math

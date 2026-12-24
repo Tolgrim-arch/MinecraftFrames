@@ -124,7 +124,7 @@ def block_of_text(lines: list[str], px: int, colour="#FFFFFF", *, bold=False, sh
     return out
 
 
-def fit(text: str, px: int | None, room: float, *, bold: bool = False, most: int = 3, biggest: int = 16, k: float = 1.0) -> tuple[list[str], int]:
+def fit(text: str, px: int | None, room: float, *, bold: bool = False, most: int = 3, biggest: int = 14, k: float = 1.0) -> tuple[list[str], int]:
     """(lines, size): the biggest size with which the text takes at most `most` lines. room: pixels of the video."""
     clean = plain(text)
     sizes = [max(1, round(px * k))] if px else [max(1, round(s * k)) for s in range(biggest, 3, -1)]
@@ -203,7 +203,7 @@ def text(content, start: float, end: float, *, x: float = 0.5, y: float = 0.2, s
          enter: str = "pop", leave: str = "fade", width: float = 0.80, lines: int = 3, align: str = "center", back: float = 0.0) -> Overlay:
     if enter not in ENTRANCES:
         raise ValueError(f"no entrance {enter!r}: use {', '.join(ENTRANCES)}")
-    live = callable(content)
+    live, shift = callable(content), 0.0
     first = content(0.0) if live else content
 
     def art(t: float, k: float) -> np.ndarray:
@@ -221,15 +221,17 @@ def text(content, start: float, end: float, *, x: float = 0.5, y: float = 0.2, s
         if k != 1:
             im = scaled(im, k)
         h, w = im.shape[:2]
-        px, py = (x + dx) * c.W - w / 2, (y + dy) * c.H - h / 2
+        px, py = (x + dx) * c.W - w / 2, (y + shift + dy) * c.H - h / 2
         if back:
             c.rect(px - 10 * c.k, py - 4 * c.k, w + 20 * c.k, h + 8 * c.k, "#000000", back * a)
         c.paste(im, px, py, a)
 
     def box(t: float):
         h, w = art(1e3 if enter == "type" else t, 1.0).shape[:2]
-        return x * 1080 - w / 2, y * 1920 - h / 2, x * 1080 + w / 2, y * 1920 + h / 2
+        return x * 1080 - w / 2, (y + shift) * 1920 - h / 2, x * 1080 + w / 2, (y + shift) * 1920 + h / 2
 
+    _, high, _, low = box(1e3)
+    shift = (max(0.0, SAFE[1] - high) if high > 0 else 0.0) / 1920 or -max(0.0, low - SAFE[3]) / 1920 * (y < 0.85)     # a tall text moves down until it is safe
     return Overlay(start, end, draw, f"text {plain(str(first))[:40]!r}", box, 5)
 
 
@@ -376,6 +378,11 @@ def hotbar(items: list, start: float, end: float, *, selected: Callable[[float],
     return Overlay(start, end, draw, "hotbar", lambda t: (x * 1080 - 91 * size, y * 1920, x * 1080 + 91 * size, y * 1920 + 22 * size), 2)
 
 
+def _whole(px: float, w: int, room: float) -> int:
+    """A whole size with which w dots fit: letters and frames only match on whole pixels."""
+    return max(1, min(round(px), int(room / w)))
+
+
 def _panel(w: int, h: int, fill="#212121", light="#555555", dark="#000000") -> np.ndarray:
     a = np.zeros((h, w, 4), np.uint8)
     a[..., 3] = 255
@@ -392,14 +399,12 @@ def toast(title: str, label: str, item: str, start: float, end: float, *, y: flo
     w, h = max(160, tw + 38), 32
 
     def draw(c: Canvas, t: float, left: float) -> None:
-        px = size * c.k
-        while w * px > c.W * 0.92:
-            px *= 0.95
+        px = _whole(size * c.k, w, c.W * 0.92)
         slide = 1 - min(1.0, t / 0.35, max(0.0, left / 0.35))
         x0 = c.W - (w + 8) * px * (1 - slide**2) - (c.W - (w + 8) * px) / 2 * (1 - slide)
         c.paste(scaled(_panel(w, h), px), x0, y * c.H)
         c.paste(icon(item, round(16 * px)), x0 + 8 * px, y * c.H + 8 * px)
-        f = max(1, round(px))
+        f = px
         c.paste(line_art(title, f, colour), x0 + 28 * px, y * c.H + 2 * px)
         c.paste(line_art(label, f, "#FFFFFF"), x0 + 28 * px, y * c.H + 13 * px)
 
@@ -415,17 +420,16 @@ def tooltip(name: str, lines: list[str], start: float, end: float, *, x: float =
 
     def draw(c: Canvas, t: float, left: float) -> None:
         k, a, _, _ = _pop(t, left, "pop", "fade")
-        px = size * c.k * k
-        while w * px > c.W * 0.92:
-            px *= 0.95
-        art = _panel(w, h, "#100010", "#2A0668", "#100010")
-        x0, y0 = x * c.W - w * px / 2, y * c.H - h * px / 2
-        c.paste(scaled(art, px), x0, y0, 0.95 * a)
-        f = max(1, round(px))
+        px = _whole(size * c.k, w, c.W * 0.92)
+        art = Canvas(np.zeros((h * px, w * px, 3), np.uint8))
+        art.paste(scaled(_panel(w, h, "#100010", "#2A0668", "#100010"), px), 0, 0)
         for i, s in enumerate(ls):
-            c.paste(line_art(s, f, colour if i == 0 else "#AAAAAA"), x0 + 4 * px, y0 + (2 + 10 * i + (2 if i else 0)) * px - 1 * px, a)
+            art.paste(line_art(s, px, colour if i == 0 else "#AAAAAA"), 4 * px, (1 + 10 * i + (2 if i else 0)) * px)
         if item:
-            c.paste(icon(item, round(16 * px)), x0 + (w - 21) * px, y0 + 5 * px, a)
+            art.paste(icon(item, 16 * px), (w - 21) * px, 5 * px)
+        im = np.dstack([art.img, np.full(art.img.shape[:2], 245, np.uint8)])
+        im = scaled(im, k) if k != 1 else im
+        c.paste(im, x * c.W - im.shape[1] / 2, y * c.H - im.shape[0] / 2, a)
 
     ww = min(w * size, 994)
     return Overlay(start, end, draw, "tooltip", lambda t: (x * 1080 - ww / 2, y * 1920 - h * size / 2, x * 1080 + ww / 2, y * 1920 + h * size / 2), 4)

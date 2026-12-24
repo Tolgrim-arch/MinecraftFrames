@@ -120,7 +120,7 @@ def _finish(img, exposure, contrast, saturation, vignette, bloom, flash, fr, fg,
                 out[y, x, c] = int(min(max(a * 255 + n / 255, 0.0), 255.0))
 
 
-def finish(img: np.ndarray, *, exposure: float = 0.72, contrast: float = 0.10, saturation: float = 1.12, vignette: float = 0.22, bloom: float = 0.55, flash: float = 0.0,
+def finish(img: np.ndarray, *, exposure: float = 0.64, contrast: float = 0.06, saturation: float = 0.92, vignette: float = 0.22, bloom: float = 0.55, flash: float = 0.0,
            flash_colour=(1.0, 1.0, 1.0), seed: int = 0) -> np.ndarray:
     """Linear light to the picture that is seen (uint8)."""
     out = np.empty(img.shape, np.uint8)

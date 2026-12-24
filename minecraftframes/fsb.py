@@ -42,7 +42,7 @@ def decode(blob: bytes) -> tuple[np.ndarray, int]:
     """(samples as float (n, channels), rate)."""
     if blob[:4] != b"FSB5":
         raise ValueError("not an FSB5 file")
-    version, count, heads, names, size, codec = struct.unpack_from("<6I", blob, 4)
+    version, _count, heads, names, size, codec = struct.unpack_from("<6I", blob, 4)
     base = 60 if version == 1 else 64
     word = struct.unpack_from("<Q", blob, base)[0]
     more, rate = word & 1, RATES.get(word >> 1 & 15, 44100)

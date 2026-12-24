@@ -22,15 +22,15 @@ from pathlib import Path
 import numpy as np
 
 from minecraftframes import assets, light, overlay, particles
-from minecraftframes.actors import EASES, Actor, Block, Channel, Item, Picture, Thing, _lerp, ease
+from minecraftframes.actors import EASES, Actor, Block, Channel, Item, Picture, Thing, ease
 from minecraftframes.blocks import Library, linear, sound_of, split, texture_path
-from minecraftframes.raster import BLEND, CUTOUT, NOSHADOW, Engine, Quads, Textures, look_at, project
+from minecraftframes.raster import CUTOUT, NOSHADOW, Engine, Quads, Textures, look_at, project
 from minecraftframes.sound import Cue, check_name
 from minecraftframes.voice import Narration
-from minecraftframes.world import World
+from minecraftframes.world import World, _soft
 
 TRANSITIONS = ("cut", "fade", "flash", "blocks", "pixels", "portal", "zoom")
-SHOTS = {"close": (1.5, 0.80), "medium": (2.3, 0.62), "full": (3.3, 0.50), "wide": (6.5, 0.45), "far": (12.0, 0.4)}
+SHOTS = {"close": (1.5, 0.80), "medium": (2.3, 0.62), "full": (3.3, 0.50), "wide": (4.8, 0.45), "far": (8.5, 0.4)}
 
 
 class Camera:
@@ -80,13 +80,12 @@ class Camera:
             raise ValueError(f"no shot {size!r}: use {', '.join(SHOTS)}, or a number (2 = twice its height)")
         k, high = SHOTS[size] if isinstance(size, str) else (float(size), 0.5)
         thing = isinstance(who, Thing)
-        tall = max(who.height * who.size.start if thing else 1.0, 0.7) if thing else 1.0
+        big = max(who.size(t0 + max(seconds, 0.5)), 0.3) if thing else 1.0
+        tall, wide = (max(who.height * big, 0.5), who.reach * big) if thing else (1.0, 0.5)
+        lens = math.tan(math.radians(fov) / 2)                                 # the picture is narrow: a long body has to fit too
+        dist = max(tall * k / 2 / lens, max(tall * 0.32, wide * 0.42) * k / (lens * self.scene.video.width / self.scene.video.height))
         if thing:
-            tall = max(who.height * max(who.size(t0 + max(seconds, 0.5)), 0.3), 0.7)
-        # the picture is narrow: what counts is that the width of a body, about 0.8 of its height, fits too
-        dist = max(tall * k / 2 / math.tan(math.radians(fov) / 2), tall * k * 0.32 / (math.tan(math.radians(fov) / 2) * 9 / 16))
-        if thing:
-            front = who._angle(side, t0) if side is not None else who.yaw(t0 + 1e-3) if follow or True else 0.0
+            front = who._angle(side, t0) if side is not None else who.yaw(t0 + 1e-3)
         else:
             front = 0.0
         a = math.radians(front + angle)
@@ -96,13 +95,31 @@ class Camera:
         def aim(t: float) -> np.ndarray:
             u = t if follow else max(t0, 0.0)
             base = who.pos(u) if thing else np.asarray(who, float)
-            return base + (0, tall * high, 0)
+            return base + (0, tall * high - dist * lens * 0.10, 0)                # a bit over the middle: the subtitles go below
 
-        self.keys.append((t0, float(seconds), {"eye": lambda t: self._free(aim(t), aim(t) + away), "look": aim, "fov": fov, "roll": 0.0}, how))
+        room: list[float] = []
+
+        def eye(t: float) -> np.ndarray:
+            if not room:                                                       # once, when everything is written
+                room.append(self._room(aim(t0), away, t0))
+            return self._free(aim(t) + away * room[0])
+
+        self.keys.append((t0, float(seconds), {"eye": eye, "look": aim, "fov": fov, "roll": 0.0}, how))
         self.keys.sort(key=lambda x: x[0])
         return self
 
-    def _free(self, look: np.ndarray, eye: np.ndarray) -> np.ndarray:
+    def _room(self, look: np.ndarray, away: np.ndarray, t: float) -> float:
+        """The share of the way to the eye that is free: a shot comes closer rather than hide behind a tree. Under half of it, it stays and `check` tells."""
+        w = self.scene.world
+        if w is None:
+            return 1.0
+        n = float(np.linalg.norm(away))
+        for d in np.arange(1.0, n, 0.2):
+            if hard(w, look + away / n * d, t):
+                return float((d - 0.6) / n) if d - 0.6 > n * 0.5 else 1.0
+        return 1.0
+
+    def _free(self, eye: np.ndarray) -> np.ndarray:
         """Not under the ground."""
         w = self.scene.world
         if w is not None:
@@ -125,7 +142,7 @@ class Camera:
 
         def eye(t: float) -> np.ndarray:
             a = math.radians(a0 + degrees * EASES[how](min(max((t - t0) / seconds, 0), 1)))
-            return self._free(c(t), c(t) + (math.sin(a) * r, h, math.cos(a) * r))
+            return self._free(c(t) + (math.sin(a) * r, h, math.cos(a) * r))
 
         self.keys.append((t0, 0.0, {"eye": eye, "look": c, **({"fov": fov} if fov else {})}, "linear"))
         self.keys.sort(key=lambda x: x[0])
@@ -210,7 +227,7 @@ class Scene:
         if isinstance(at, (int, float, np.floating, np.integer)):
             return float(at)
         if not isinstance(at, str):
-            raise ValueError(f"`at` is a second or a word of the narration, not {at!r}")
+            raise TypeError(f"`at` is a second or a word of the narration, not {at!r}")
         s, extra = at.strip(), 0.0
         for sign in "+-":
             head, sep, tail = s.rpartition(sign)
@@ -260,18 +277,16 @@ class Scene:
             cache[k] = float(w.top(x, z)) if c else float(w.origin[1])
         return cache[k]
 
-    def ground(self, x: float, z: float, t: float, near: float) -> float:
-        """The height of somebody who walks: it climbs the steps with a small hop."""
-        w = self._world
-        best, r = 0.0, 0.28
-        hs = [self._height(x + dx, z + dz, t, near + 1.6) for dx in (-r, 0, r) for dz in (-r, 0, r)]
-        lo, hi = min(hs), max(hs)
-        if hi - lo < 0.01:
-            return hi
-        best = sum(hs) / len(hs)
-        return max(lo, min(hi, best)) if w else 0.0
+    def ground(self, path, t: float) -> float:
+        """The height of somebody who walks: on the highest block under its feet, as in the game, and the steps taken as a slope that starts just before. path: its position in time."""
+        r, out = 0.28, 0.0
+        for dt in (-0.12, -0.06, 0.0, 0.06, 0.12):
+            u = max(t + dt, 0.0)
+            x, _, z = path(u)
+            out += max(self._height(x + dx, z + dz, u) for dx in (-r, 0, r) for dz in (-r, 0, r)) / 5
+        return out
 
-    def _height(self, x: float, z: float, t: float, _near: float) -> float:
+    def _height(self, x: float, z: float, t: float) -> float:
         w = self._world
         if not w.changes:
             return self.floor(x, z)
@@ -633,6 +648,12 @@ class Scene:
         return project(m, p, 1, 1)
 
 
+def hard(w: World, p, t: float) -> bool:
+    """A block that hides what is behind."""
+    n = w.get(p, t)
+    return n != "air" and not _soft(n) and "glass" not in n
+
+
 class _Later:
     """Particles whose place is known when everything is written: those of an actor that moves."""
 
@@ -675,6 +696,8 @@ class Video:
         self.name, self.fps, (self.width, self.height) = name, fps, size
         self.music, self.music_level, self.music_parts, self.captions, self.language = music, music_level, music_parts, captions, language
         self.bpm = bpm or (_TEMPO.get(music, 112) if isinstance(music, str) and music in _TEMPO else None)
+        if self.bpm:                                                           # a bar lasts whole frames, so that hits and pictures never drift apart
+            self.bpm = 240 * fps / round(240 / self.bpm * fps)
         self.grade = grade or {}
         caller = next((f.filename for f in inspect.stack()[1:] if Path(f.filename).name == "video.py"), None)
         self.folder = Path(caller).resolve().parent if caller else None
@@ -805,7 +828,3 @@ def _leave(v: Video, kind: str, k: float, out: np.ndarray) -> np.ndarray:
                 a = f[: H - y, : W - x]
                 out[y : y + side, x : x + side] = (a * 0.7).astype(np.uint8)
     return out
-
-
-__all__ = ["Scene", "Video"]
-_ = (BLEND, _lerp)

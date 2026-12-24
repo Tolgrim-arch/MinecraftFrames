@@ -7,7 +7,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from minecraftframes import assets, molang
+from minecraftframes import assets, dragon, molang
 from minecraftframes.raster import CUTOUT, GLOW, TWOSIDED, Quads, Textures
 
 JAVA = {"steve": "player", "alex": "player", "villager": "villager_v2", "zombie_villager": "zombie_villager_v2", "zombified_piglin": "zombie_pigman", "evoker": "evocation_illager",
@@ -162,6 +162,8 @@ class Model:
             geo, key = {"alex": "geometry.humanoid.customSlim"}, "alex"
         self.baby, self.small = baby, 0.5 if baby and "baby" not in geo else 1.0
         size, self.bones = geometry(geo[key])
+        if self.name == "ender_dragon":
+            self.bones = dragon.assemble(self.bones)
         im, tex_key = self._image(d, variant, baby, skin, dye, profession, biome)
         tex = textures.add(tex_key, im)
         real = (im.shape[1], im.shape[0])
@@ -210,6 +212,9 @@ class Model:
         y = [q[:, 1].max() for q in self.quads.p] if len(self.quads) else [1.0]
         self.scale = SCALE.get(self.name, 1.0) * self.small
         self.height = float(max(y)) * self.scale
+        if self.name == "ender_dragon":                                        # loose pieces do not tell its size
+            self.height = 5.0
+        self.reach = 5.5 if self.name == "ender_dragon" else float(np.abs(self.quads.p[..., [0, 2]]).max()) * self.scale if len(self.quads) else 0.5      # how far it goes to a side or ahead
         self.env0 = molang.Env()
         molang.run(d.get("scripts", {}).get("initialize"), self.env0)
 
@@ -278,6 +283,12 @@ class Model:
     # ------------------------------------------------------------------ movement
     def pose(self, env: molang.Env, extra: dict[str, dict[str, tuple]] | None = None, *, own: bool = True) -> tuple[np.ndarray, dict[str, np.ndarray]]:
         """The matrix of each bone. extra: {bone: {"rotation"|"position"|"scale": (x, y, z)}} on top of the animation of the game."""
+        if self.name == "ender_dragon":
+            q, ex = env.query, extra or {}
+            head = ex.get("head", {}).get("rotation", (0, 0, 0))
+            by = dragon.matrices(self.order, self.pivot, q.get("wing_flap_position", 0.0) / 18, q.get("life_time", 0.0),
+                                 (q.get("target_x_rotation", 0.0) + head[0], q.get("target_y_rotation", 0.0) + head[1]), max(0.0, -head[0]) / 12)
+            return np.array([by[b] for b in self.order]), by
         rot = {b: np.array(self.bones[b].get("rotation", (0, 0, 0)), float) for b in self.order}
         pos, sca = {b: np.zeros(3) for b in self.order}, {b: np.ones(3) for b in self.order}
         if own and self.name != "player":
@@ -364,7 +375,7 @@ class Model:
                 hit = {b for b in self.order if fnmatch.fnmatch(b, pattern.lower())}
                 out = out - hit if molang.value(cond, env) else out | hit
             seen |= set(self.order) - out                                      # each one paints its parts: what none paints is not seen
-        return (set(self.order) - seen if rules and seen else set()) | ({"body_rolled_up"} if self.name == "armadillo" else set())
+        return set(self.order) - seen if rules and seen else set()
 
     def mesh(self, matrix: np.ndarray, bones: np.ndarray, hide: set[str] = frozenset()) -> Quads:
         """Its quads in the world. matrix: where it stands."""

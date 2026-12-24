@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import bisect
+import itertools
 import math
 from collections.abc import Callable
 from typing import TYPE_CHECKING
@@ -18,6 +19,8 @@ if TYPE_CHECKING:
     from minecraftframes.scene import Scene
 
 COMPASS = {"south": 0.0, "southwest": 45.0, "west": 90.0, "northwest": 135.0, "north": 180.0, "northeast": 225.0, "east": 270.0, "southeast": 315.0}
+
+PROPERTIES = {"minecraft:armadillo_state": "unrolled", "minecraft:climate_variant": "temperate"}
 
 
 def _back(u: float) -> float:
@@ -70,7 +73,7 @@ class Channel:
 class Thing:
     """Position, turn and size in time. `at` is always a second of the scene, or a word that is said in it."""
 
-    height = 1.0
+    height, reach = 1.0, 0.5
 
     def __init__(self, scene: Scene, pos, *, face=0.0, scale: float = 1.0, grounded: bool = False) -> None:
         self.scene, self.grounded = scene, grounded
@@ -95,7 +98,7 @@ class Thing:
             return self.ride[0].pos(t) + np.array(self.ride[2])
         p = np.array(self.path(t), float)
         if self.grounded and self.scene.world:
-            p[1] = self.scene.ground(p[0], p[2], t, p[1])
+            p[1] = self.scene.ground(self.path, t)
         for a, sec, h in self.hops:
             if a <= t < a + sec:
                 u = (t - a) / sec
@@ -233,12 +236,12 @@ class Thing:
 class Actor(Thing):
     """A mob or a player."""
 
-    def __init__(self, scene: Scene, kind: str, pos, *, face="camera", scale: float = 1.0, variant: str = "default", baby: bool = False, skin: str | None = None, dye: str | None = None,
+    def __init__(self, scene: Scene, kind: str, pos, *, face="south", scale: float = 1.0, variant: str = "default", baby: bool = False, skin: str | None = None, dye: str | None = None,
                  profession: str = "farmer", ground: bool | None = None) -> None:
         self.kind = resolve(kind)
         self.look = {"variant": variant, "baby": baby, "skin": skin, "dye": dye, "profession": profession}
         self.model = Model(scene.textures, kind, **self.look)
-        self.height = self.model.height
+        self.height, self.reach = self.model.height, self.model.reach
         on_ground = self.kind not in FLYERS | SWIMMERS if ground is None else ground
         super().__init__(scene, pos, face=face, scale=scale, grounded=on_ground and len(pos) == 2)
         self.eyes: list[tuple[float, object]] = []
@@ -264,7 +267,7 @@ class Actor(Thing):
         for p in to:
             p = tuple(float(v) for v in p)
             pts.append((p[0], pts[-1][1] if len(p) == 2 else p[1], p[-1]))
-        legs = [math.dist((a[0], a[2]), (b[0], b[2])) for a, b in zip(pts, pts[1:], strict=False)]
+        legs = [math.dist((a[0], a[2]), (b[0], b[2])) for a, b in itertools.pairwise(pts)]
         total = sum(legs) or 1e-6
         v = total / seconds if seconds else speed
         begin = t
@@ -547,7 +550,7 @@ class Actor(Thing):
         env = molang.Env(life_time=t + 10, modified_distance_moved=far if not fly else t * 6, distance_from_camera=5.0, modified_move_speed=v, target_x_rotation=hx, target_y_rotation=hy, head_x_rotation=lambda *_: hx,
                          head_y_rotation=lambda *_: hy, is_on_ground=float(not fly), is_alive=1.0, health=20.0, max_health=20.0, is_moving=float(v > 0.05 or fly), ground_speed=v * 4, is_baby=float(self.look["baby"]),
                          swell_amount=self.swell_ch(t), wing_flap_position=t * 9 if fly else 0.0, wing_flap_speed=1.0 if fly else 0.0, body_y_rotation=0.0, delta_time=1 / 30, key_frame_lerp_factor=0.0,
-                         anim_time=t, frame_alpha=0.0, is_in_water=float(self.kind in SWIMMERS), is_in_water_or_rain=float(self.kind in SWIMMERS), vertical_speed=0.0, scale=1.0, is_eating=0.0)
+                         anim_time=t, frame_alpha=0.0, is_in_water=float(self.kind in SWIMMERS), is_in_water_or_rain=float(self.kind in SWIMMERS), vertical_speed=0.0, scale=1.0, is_eating=0.0, property=lambda name="", *_: PROPERTIES.get(name, 0.0))
         for at, q in self.questions:
             if at <= t + 1e-6:
                 env.query.update(q)
@@ -566,7 +569,7 @@ class Actor(Thing):
             m = m @ r
         q = self.lit(self.model.mesh(m, bones, self.model.hidden(env)), t)
         s = self.swell_ch(t)
-        if s > 0 and int(s * 10) % 2:
+        if s > 0 and int(s * s * 14) % 2:
             q = q.with_(over=(1.0, 1.0, 1.0, 0.55))
         item = self._holding(t)
         if item is not None:
@@ -733,11 +736,12 @@ class Block(Thing):
 class Picture(Thing):
     """An image standing in the world, such as a logo or a screenshot: `height` blocks tall, seen from both sides."""
 
-    def __init__(self, scene: Scene, image, pos, *, height: float = 2.0, face="camera", scale: float = 1.0, glow: bool = True) -> None:
+    def __init__(self, scene: Scene, image, pos, *, height: float = 2.0, face="south", scale: float = 1.0, glow: bool = True) -> None:
         im = np.asarray(image)
         self.height = height
         super().__init__(scene, pos, face=face, scale=scale)
         w = height * im.shape[1] / im.shape[0]
+        self.reach = w / 2
         tex = scene.textures.add(("picture", id(image)), im)
         h, k = im.shape[:2]
         self.shape = Quads.make(((w / 2, 0, 0), (-w / 2, 0, 0), (-w / 2, height, 0), (w / 2, height, 0)), ((0, h), (k, h), (k, 0), (0, 0)), tex, flag=CUTOUT | TWOSIDED | (GLOW if glow else 0),

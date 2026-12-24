@@ -8,55 +8,11 @@ import subprocess
 import wave
 from pathlib import Path
 
-from minecraftframes.tools import require
-
-FORMATS = {
-    "wav": ["-c:a", "pcm_s16le"],
-    "mp3": ["-c:a", "libmp3lame", "-q:a", "2"],
-    "m4a": ["-c:a", "aac", "-b:a", "192k"],
-    "aac": ["-c:a", "aac", "-b:a", "192k"],
-    "ogg": ["-c:a", "libvorbis", "-q:a", "5"],
-    "opus": ["-c:a", "libopus", "-b:a", "128k"],
-    "flac": ["-c:a", "flac"],
-}
+from minecraftframes.tools import ffmpeg
 
 
 def _ffmpeg() -> str:
-    return require("ffmpeg")
-
-
-def convert(src: str | Path, dst: str | Path, *, sample_rate: int | None = None, mono: bool = False,
-            normalize: bool = False, start: float | None = None, duration: float | None = None) -> Path:
-    """Convert any audio/video file ffmpeg can read into the format implied by `dst`'s extension."""
-    dst = Path(dst)
-    fmt = dst.suffix.lower().lstrip(".")
-    if fmt not in FORMATS:
-        raise ValueError(f"unsupported output format {fmt!r}; use one of {sorted(FORMATS)}")
-    cmd = [_ffmpeg(), "-v", "error", "-y"]
-    if start is not None:
-        cmd += ["-ss", str(start)]
-    cmd += ["-i", str(src), "-vn"]
-    if duration is not None:
-        cmd += ["-t", str(duration)]
-    if sample_rate:
-        cmd += ["-ar", str(sample_rate)]
-    if mono:
-        cmd += ["-ac", "1"]
-    if normalize:
-        cmd += ["-af", "loudnorm=I=-14:TP=-1.0:LRA=11"]  # social-media loudness target
-    cmd += FORMATS[fmt] + [str(dst)]
-    subprocess.run(cmd, check=True)
-    return dst
-
-
-def probe_duration(path: str | Path) -> float:
-    p = Path(path)
-    if p.suffix.lower() == ".wav":
-        with wave.open(str(p)) as w:
-            return w.getnframes() / w.getframerate()
-    out = subprocess.run([require("ffprobe"), "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(p)],
-                         capture_output=True, text=True, check=True).stdout
-    return float(out.strip())
+    return ffmpeg()
 
 
 def load_pcm(path: str | Path, *, sample_rate: int = 16000, force: bool = False) -> tuple[array.array, int]:
