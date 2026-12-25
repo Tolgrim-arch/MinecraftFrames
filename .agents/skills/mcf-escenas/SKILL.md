@@ -16,6 +16,7 @@ python3 -m minecraftframes look lantern chest    # fotos, para elegir con los oj
 ```
 
 Armaduras y élitros: `armor="diamond"`, `chestplate="elytra"`, `wear(...)` y `glide(...)`; `api wear glide` da sus opciones.
+
 ## Orden que evita errores
 
 1. **Lugar**: `s.stage(...)` si hay uno que sirva; si no, `World.terrain(...)` o `World.flat(...)`. Va primero: los actores se apoyan en él.
