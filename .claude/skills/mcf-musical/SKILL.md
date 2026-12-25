@@ -62,13 +62,15 @@ s.light((0, 4, 5), "#FFFFFF", power=3, radius=14)
 s.camera.go((0, 5, 21), (0, 1.2, 0), fov=48).push(0.1, seconds=s.beat(8))
 s.text("Siente el ritmo", y=0.2, enter="slam")
 
-# 2. el baile, con una sacudida al empezar cada compás
+# 2. saltos, con una sacudida al empezar cada compás
 s = v.scene(beats=8, transition="flash")
-s.own_art = True
-s.world = World.flat(32, "clover_turf", under="loam")
-lumo = s.mob("lumo", (-0.8, 0)).dance(0, s.beat(8))
-nerea = s.mob("nerea", (0.8, 0)).dance(0, s.beat(8))
-s.camera.go((0, 1.7, 6.4), (0, 1.1, 0), fov=46).orbit((0, 1.1, 0), at=0, seconds=s.beat(8), degrees=40)
+s.world = World.flat(32, "black_concrete")
+s.light((0, 4, 5), "#FFFFFF", power=3, radius=14)
+left, right = s.block("yellow_concrete", (-1.2, 0, 0)), s.block("cyan_concrete", (1.2, 0, 0))
+for n in range(0, 8, 2):
+    left.jump(at=s.beat(n))
+    right.jump(at=s.beat(n + 1))
+s.camera.go((0, 2.2, 8), (0, 1.1, 0), fov=46).orbit((0, 1.1, 0), at=0, seconds=s.beat(8), degrees=40)
 for n in (0, 4):
     s.camera.shake(s.beat(n), 0.3, 0.8)
     s.burst("note", (0, 2.4, 0), s.beat(n), count=12, spread=1.0)

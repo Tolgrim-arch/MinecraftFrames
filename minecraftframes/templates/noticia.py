@@ -12,64 +12,56 @@ from minecraftframes import Video, World
 v = Video("plantilla-noticia", music="news", music_level=0.4)
 
 EJEMPLO = True                       # el estudio y las cifras son inventados: cámbialos y borra esta línea
-ETIQUETA = "§cNOTICIA"
+ETIQUETA = "NOTICIA"
 TITULAR = "El estudio Ejemplo duplica su mapa"
 QUE_PASO = "El estudio Ejemplo anunció hoy un mapa nuevo."
 CIFRAS = "El mapa pasa de dos zonas a cuatro."
 QUE_CAMBIA = "Si ya juegas, no tendrás que empezar de cero."
+QUE_SE_MIDE = "Zonas del mapa"
 CIERRE = "Falta la fecha. ¿Vas a volver a jugar?"
-FUENTE = "Fuente: comunicado del estudio Ejemplo"
+FUENTE = "comunicado del estudio Ejemplo"
 ANTES = 2
 AHORA = 4
 
 
 # ---- montaje
 def lugar(s, hora="morning"):
-    s.own_art = True
-    s.world = World.flat(40, "trail", under="loam")
+    s.world = World.flat(40, "light_gray_concrete")
     s.place_time(hora)
 
 
 # 1. titular: la noticia entera en el primer fotograma
 s = v.scene(3)
 lugar(s, "sunset")
-s.world.fill((-4, 0, -4), (-3, 3, -4), "awning_coral").fill((3, 0, -4), (4, 3, -4), "awning_teal")
-lumo = s.mob("lumo", (0, 0))
-lumo.look_at("camera")
-s.camera.shot(lumo, "full", angle=15).push(0.2, seconds=s.seconds)
-s.text(ETIQUETA, y=0.14, size=7, enter="slam", back=0.7)
-s.text(TITULAR, y=0.31, size=8, lines=5, width=0.82, enter="pop")
+s.world.fill((-4, 0, -4), (-3, 3, -4), "red_concrete").fill((3, 0, -4), (4, 3, -4), "cyan_concrete")
+s.camera.go((0, 3.0, 11), (0, 3.0, 0), fov=48).push(0.2, seconds=s.seconds)
+s.headline(TITULAR, kicker=ETIQUETA, y=0.3)
 s.sound("synth:boom", 0, 0.7)
 
-# 2. qué pasó
+# 2. qué pasó: algo nuevo se arma
 s = v.scene(say=QUE_PASO, transition="blocks")
-p = s.stage("cove")
-p.view("stall").push(0.2, seconds=s.seconds)
+lugar(s)
+for i in range(5):
+    s.place((i - 2, 0, 0), "lime_concrete", at=0.2 + 0.3 * i)
+s.camera.go((4.0, 4.5, 11.0), (0.5, 0.8, 0.5), fov=46).push(0.2, seconds=s.seconds)
 
-# 3. antes y ahora
+# 3. antes y ahora: la tarjeta y las dos torres a la misma escala
 s = v.scene(say=CIFRAS, transition="flash", after=0.8)
 lugar(s)
-for x, alto, caja in ((-2.5, ANTES, "crate"), (0.5, AHORA, "awning_teal")):
-    s.build((x, 0, 0), ["##"] * max(1, min(6, alto)), {"#": caja}, at=0.3 if x < 0 else s.seconds * 0.45, every=0.06)
-s.camera.go((0, 3.6, 16.5), (0, 2.8, 0), fov=48).push(0.06, seconds=s.seconds)
-s.text("Antes", y=0.21, x=0.29, size=8, width=0.35)
-s.text("§eAhora", s.seconds * 0.45, y=0.21, x=0.69, size=8, width=0.35)
+for x, alto, color in ((-2.5, ANTES, "orange_concrete"), (0.5, AHORA, "cyan_concrete")):
+    s.build((x, 0, 0), ["##"] * max(1, min(6, alto)), {"#": color}, at=0.3 if x < 0 else s.seconds * 0.45, every=0.06)
+s.camera.go((0, 3.6, 16.5), (0, 4.1, 0), fov=48).push(0.06, seconds=s.seconds)
+s.bars([("Antes", ANTES), ("Ahora", AHORA)], title=QUE_SE_MIDE, highlight="Ahora", y=0.19, times=[0.3, s.seconds * 0.45])
 
 # 4. qué cambia para ti
 s = v.scene(say=QUE_CAMBIA, transition="zoom")
 lugar(s)
-nerea = s.mob("nerea", (0, 0))
-pig = s.mob("woolly_pig", (-2.5, -1.5), face="east")
-pig.walk((2.5, -1.5), at=0, seconds=s.seconds)
-nerea.look_at("camera").nod(at=0.6)
-s.camera.shot(nerea, "full", angle=-20).push(0.15, seconds=s.seconds)
+s.block("yellow_concrete", (-3, 0, 0)).move((3, 0, 0), at=0, seconds=s.seconds)
+s.camera.go((0, 3.0, 10.0), (0, 0.8, 0), fov=46).push(0.15, seconds=s.seconds)
 
 # 5. cierre: la fuente a la vista y una pregunta
 s = v.scene(say=CIERRE, transition="blocks", after=1.2)
 lugar(s, "sunset")
-lumo = s.mob("lumo", (-0.8, 0))
-nerea = s.mob("nerea", (0.8, 0))
-lumo.look_at("camera").wave(0.5, 1.8)
-nerea.look_at("camera")
-s.camera.go((0, 2.0, 8.4), (0, 1.3, 0), fov=46).push(0.1, seconds=s.seconds)
-s.text(FUENTE, y=0.18, size=5, back=0.7, enter="fade")
+s.world.fill((-2, 0, -3), (-1, 1, -3), "red_concrete").fill((1, 0, -3), (2, 1, -3), "cyan_concrete")
+s.camera.go((0, 3.0, 10.0), (0, 1.3, 0), fov=46).push(0.1, seconds=s.seconds)
+s.source(FUENTE)

@@ -12,7 +12,7 @@ python3 -m minecraftframes api                    # todo lo que se puede escribi
 python3 -m minecraftframes api walk text camera.shot    # las opciones exactas de cada uno
 python3 -m minecraftframes stages village         # sitios, bloques, tomas y habitantes de un escenario, y su foto
 python3 -m minecraftframes assets blocks copper   # nombres que existen
-python3 -m minecraftframes look lumo:default lantern    # fotos, para elegir con los ojos
+python3 -m minecraftframes look lantern chest    # fotos, para elegir con los ojos
 ```
 
 ## Orden que evita errores
@@ -26,28 +26,20 @@ python3 -m minecraftframes look lumo:default lantern    # fotos, para elegir con
 ## Ejemplo completo
 
 ```python
-"""El puente: Lumo lo construye y cruza."""
+"""El puente: un bloque cruza el agua cuando el puente está listo."""
 
 from minecraftframes import Video, World
 
 v = Video("ejemplo-puente", music="curious")
 
-# 1. un escenario listo, con sus sitios y sus tomas
-s = v.scene(4)
-p = s.stage("cove")
-lumo = s.mob("lumo", p["pier"]).look_at("camera", at=0.4).wave(0.8)
-s.camera.shot(lumo, "full", angle=20).push(0.15, seconds=4)
-s.text("¿Cómo cruzar\n§bsin mojarse?", y=0.2)
-
-# 2. un lugar propio: el puente aparece bloque a bloque, y después lo cruza
-s = v.scene(5, transition="blocks")
-s.own_art = True
-s.world = World.flat(40, "clover_turf", under="loam")
-s.world.fill((-2, -1, -20), (2, -1, 19), "tide")
-s.build((-2, 0, 0), ["#####"], {"#": "driftwood[cut=low]"}, at=0.3, every=0.25)
-lumo = s.mob("lumo", (-3, 0.5), face="east")
-lumo.walk((3.2, 0.5), at=1.8, seconds=2.4, then="camera").cheer(4.4, 0.6)
+s = v.scene(5)
+s.world = World.flat(40, "grass_block")
+s.world.fill((-2, -1, -20), (2, -1, 19), "water")
+s.build((-2, 0, 0), ["#####"], {"#": "oak_slab"}, at=0.3, every=0.25)
+crate = s.block("yellow_concrete", (-3.5, 0.5))
+crate.move((3.5, 0, 0.5), at=1.8, seconds=2.4).jump(at=4.3)
 s.camera.go((0.2, 3.4, 17), (0.3, 1.2, 0.5), fov=50).push(0.06, seconds=5)
+s.text("¿Cómo cruzar\n§bsin mojarse?", until=1.8, y=0.2)
 s.text("¡Con un puente!", at=1.8, y=0.2, enter="slam")
 ```
 

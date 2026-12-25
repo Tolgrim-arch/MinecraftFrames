@@ -89,13 +89,9 @@ def options(name: str) -> str:
 
 
 def resolve(name: str) -> str:
-    from minecraftframes.originals.creatures import CREATURES, find
-
-    if own := find(name):                                                      # one of ours
-        return own
     n = JAVA.get(name, name)
     if n not in catalogue():
-        raise ValueError(assets.suggest(name, set(catalogue()) | set(JAVA) | set(CREATURES), "mob"))
+        raise ValueError(assets.suggest(name, set(catalogue()) | set(JAVA), "mob"))
     return n
 
 

@@ -48,23 +48,6 @@ p.view("wide").push(0.3, seconds=4)
 
 `python3 -m minecraftframes stages village` dice qué sitios, bloques, tomas y habitantes tiene cada uno, y los dibuja. Estos GIF salen de [projects/escenarios/video.py](projects/escenarios/video.py).
 
-## Marea, un mundo propio
-
-Dos protagonistas, una fortaleza submarina con su guardiana, mercaderes y monturas de diseño original, sin modelos ni texturas del juego. Salen de [projects/marea/video.py](projects/marea/video.py).
-
-<table>
-<tr>
-<td align="center"><img src="docs/marea/fortaleza.gif" width="200" alt="Fortaleza submarina"><br>Fortaleza submarina</td>
-<td align="center"><img src="docs/marea/nadar.gif" width="200" alt="Nadar"><br>Nadar</td>
-<td align="center"><img src="docs/marea/bucear.gif" width="200" alt="Bucear"><br>Bucear</td>
-<td align="center"><img src="docs/marea/pescar.gif" width="200" alt="Pescar"><br>Pescar</td>
-</tr>
-<tr>
-<td align="center"><img src="docs/marea/cerdo.gif" width="200" alt="Montar el cerdo lanudo"><br>Montar el cerdo lanudo</td>
-<td align="center"><img src="docs/marea/caballo.gif" width="200" alt="Montar el caballo de niebla"><br>Montar el caballo de niebla</td>
-<td align="center"><img src="docs/marea/comerciar.gif" width="200" alt="Comerciar"><br>Comerciar</td>
-</tr>
-</table>
 
 ## Uso
 

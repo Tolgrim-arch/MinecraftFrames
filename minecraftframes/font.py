@@ -183,9 +183,41 @@ def known(text: str) -> str:
     return "".join(sorted({c for c in text if not c.isspace() and _SAME.get(c, c) not in t and unicodedata.normalize("NFD", _SAME.get(c, c))[0] not in t}))
 
 
+# the bold letters whose gaps of one pixel would close when thickened: drawn apart, already bold
+_HEAVY = {
+    "M": "11000011/11100111/11111111/11011011/11000011/11000011/11000011",
+    "N": "1100011/1110011/1111011/1101111/1100111/1100011/1100011",
+    "W": "11000011/11000011/11000011/11000011/11011011/11111111/01100110",
+    "m": "0/0/11101110/11111111/11011011/11011011/11000011",
+    "w": "0/0/11000011/11000011/11011011/11111111/01100110",
+}
+
+
+@lru_cache(maxsize=2048)
+def heavy(ch: str) -> np.ndarray:
+    """The ink of a bold letter."""
+    g = glyph(ch)
+    out = np.zeros((LINE, g.shape[1] + 1), bool)
+    out[:, : g.shape[1]] |= g
+    out[:, 1:] |= g
+    base = unicodedata.normalize("NFD", _SAME.get(ch, ch))[0] if ch != " " else ch
+    if base not in _HEAVY:
+        return out
+    rows = _HEAVY[base].split("/")
+    w = max(len(r) for r in rows)
+    art = np.zeros((LINE, w), bool)
+    shift = (w - out.shape[1]) // 2
+    art[:ABOVE, shift : shift + out.shape[1]] = out[:ABOVE]                    # its accent or tilde
+    for y, r in enumerate(rows):
+        for x, c in enumerate(r.ljust(w, "0")):
+            art[ABOVE + y, x] = c == "1"
+    return art
+
+
 def width(text: str, *, bold: bool = False) -> int:
     """Pixels of the font."""
-    return sum(glyph(c).shape[1] + 1 + bold for c in text) - 1 if text else 0
+    draw = heavy if bold else glyph
+    return sum(draw(c).shape[1] + 1 for c in text) - 1 if text else 0
 
 
 def ink(text: str, *, bold: bool = False) -> np.ndarray:
@@ -193,11 +225,9 @@ def ink(text: str, *, bold: bool = False) -> np.ndarray:
     out = np.zeros((LINE, max(1, width(text, bold=bold) + 1)), bool)
     x = 0
     for c in text:
-        g = glyph(c)
+        g = heavy(c) if bold else glyph(c)
         out[:, x : x + g.shape[1]] |= g
-        if bold:
-            out[:, x + 1 : x + 1 + g.shape[1]] |= g
-        x += g.shape[1] + 1 + bold
+        x += g.shape[1] + 1
     return out
 
 

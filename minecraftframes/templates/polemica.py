@@ -24,33 +24,28 @@ PREGUNTA = "¿Y tú de qué lado estás?"
 
 # ---- montaje
 def lugar(s, hora="sunset"):
-    s.own_art = True
-    s.world = World.flat(32, "dusk_brick")
+    s.world = World.flat(32, "gray_concrete")
     s.place_time(hora)
-    s.world.fill((-6, 0, -5), (-1, 3, -5), "awning_coral").fill((1, 0, -5), (6, 3, -5), "awning_teal")
+    s.world.fill((-6, 0, -5), (-1, 3, -5), "red_concrete").fill((1, 0, -5), (6, 3, -5), "cyan_concrete")
 
 
 def frente_a_frente(s):
-    a = s.mob("lumo", (-0.9, 0), face="east")
-    b = s.mob("nerea", (0.9, 0), face="west")
-    s.camera.go((0, 2.0, 8.6), (0, 1.7, 0), fov=46).push(0.12, seconds=s.seconds)
-    return a, b
+    s.block("red_concrete", (-1.3, 0, 0)).jump(at=0.6)
+    s.block("cyan_concrete", (1.3, 0, 0)).jump(at=1.1)
+    s.camera.go((0, 2.4, 9.6), (0, 1.5, 0), fov=46).push(0.12, seconds=s.seconds)
 
 
-def postura(s, quien, x, nombre, color):
+def postura(s, x, color_bloque, nombre, color):
     lugar(s)
-    who = s.mob(quien, (x, 0))
-    who.look_at("camera").point(at=0.5, seconds=1.2)
-    s.camera.shot(who, "full", angle=0).push(0.15, seconds=s.seconds)
+    s.block(color_bloque, (x, 0, 0)).jump(at=0.5)
+    s.camera.go((x, 2.4, 7.0), (x, 1.2, 0), fov=46).push(0.15, seconds=s.seconds)
     s.text(f"{color}{nombre}", y=0.18, enter="left" if x < 0 else "right", back=0.6)
 
 
 # 1. el choque, en el primer fotograma
 s = v.scene(3)
 lugar(s)
-a, b = frente_a_frente(s)
-a.shake(at=0.6)
-b.shake(at=1.1)
+frente_a_frente(s)
 s.text(CHOQUE, y=0.2, enter="slam")
 s.camera.shake(0, 0.4, 0.8)
 s.sound("synth:boom", 0, 0.7)
@@ -58,30 +53,23 @@ s.sound("synth:boom", 0, 0.7)
 # 2. qué pasó
 s = v.scene(say=QUE_PASO, transition="blocks")
 lugar(s, "noon")
-otter = s.mob("otter", (0, 0))
-otter.look_at("camera")
-s.block("crate", (1.3, 0, 0.4))
-s.item("shell_coin", (0.7, 1.7, 0.8), scale=1.6)
-s.camera.shot(otter, "full", angle=20).push(0.2, seconds=s.seconds)
+s.build((-1, 0, 0), ["###", "###"], {"#": "yellow_concrete"}, at=0.3, every=0.15)
+s.camera.go((3.0, 3.4, 9.0), (0.5, 1.2, 0.5), fov=46).push(0.2, seconds=s.seconds)
 
 # 3 y 4. cada lado, igual de encuadrado
 s = v.scene(say=LADO_A, transition="flash")
-postura(s, "lumo", -2.5, NOMBRE_A, "§c")
+postura(s, -2.5, "red_concrete", NOMBRE_A, "§c")
 s = v.scene(say=LADO_B, transition="flash")
-postura(s, "nerea", 2.5, NOMBRE_B, "§b")
+postura(s, 2.5, "cyan_concrete", NOMBRE_B, "§b")
 
 # 5. lo comprobado, con luz neutra
 s = v.scene(say=COMPROBADO, transition="fade", after=0.6)
 lugar(s, "noon")
-a, b = frente_a_frente(s)
-a.look_at("camera")
-b.look_at("camera")
+frente_a_frente(s)
 s.text("§aComprobado", y=0.18, back=0.6)
 
 # 6. cierre: la pregunta para los comentarios
 s = v.scene(say=PREGUNTA, transition="blocks", after=1.4)
 lugar(s)
-a, b = frente_a_frente(s)
-a.look_at("camera").wave(0.4, 1.6)
-b.look_at("camera").wave(0.6, 1.6)
+frente_a_frente(s)
 s.text(f"§c{NOMBRE_A}§r o §b{NOMBRE_B}§r", y=0.18, enter="pop")

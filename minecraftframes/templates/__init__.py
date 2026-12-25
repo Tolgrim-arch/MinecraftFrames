@@ -14,7 +14,7 @@ TEMPLATES = {
     "explicacion": "how something works: a question, three steps that pile up, and the summary",
     "noticia": "news: headline, what happened, before and after, what it changes, and the source on screen",
     "polemica": "a controversy: the clash, each side with the same time and framing, what is proven, and a question",
-    "musical": "cut to the music: a hit on the first beat, one block per beat, a dance, the drop and a loop",
+    "musical": "cut to the music: a hit on the first beat, one block per beat, jumps, the drop and a loop",
 }
 _OTHER = {"curiosity": "curiosidad", "curiosidades": "curiosidad", "explainer": "explicacion", "explicativo": "explicacion", "news": "noticia", "noticias": "noticia",
           "controversy": "polemica", "debate": "polemica", "music": "musical", "musica": "musical"}

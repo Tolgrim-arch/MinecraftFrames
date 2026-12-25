@@ -2,7 +2,6 @@
 
 import re
 
-import numpy as np
 import pytest
 
 from minecraftframes import Video, assets, cli, overlay, render, templates
@@ -21,6 +20,12 @@ def make(tmp_path, monkeypatch, kind, name="mi-video"):
     monkeypatch.chdir(tmp_path)
     assert cli.main(["new", name, "--type", kind]) == 0
     return tmp_path / "projects" / name
+
+
+@pytest.mark.parametrize("kind", EXPECTED)
+def test_a_template_has_no_characters(kind):
+    text = (templates.FOLDER / f"{kind}.py").read_text(encoding="utf-8")
+    assert ".mob(" not in text and ".player(" not in text and ".stage(" not in text
 
 
 def test_there_are_five():
@@ -86,12 +91,3 @@ def test_a_long_word_of_the_subtitles_stays_in_the_safe_part():
     for o in s.subtitles():
         left, _, right, _ = o.box(0)
         assert left >= overlay.SAFE[0] - 20 and right <= overlay.SAFE[2] + 60, (left, right)
-
-
-def test_the_inhabitants_of_the_stages_do_not_swim_through_walls():
-    s = Video("t", captions=False).scene(16)
-    s.stage("sea_fortress")
-    manta = next(x for x in s.things if getattr(x, "kind", None) == "lantern_manta")
-    for t in np.arange(0, 15, 0.1):
-        p = manta.pos(t) + (0, min(0.6, manta.height * 0.5), 0)
-        assert s.world._free(p, t) or not s.world.hides(p, t), t

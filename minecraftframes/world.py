@@ -12,7 +12,6 @@ import numpy as np
 from numba import njit
 
 from minecraftframes.blocks import STEP, Library, linked, split
-from minecraftframes.originals.blocks import OWN, soft_ones
 from minecraftframes.raster import NOSHADOW, Quads, Textures
 
 
@@ -267,7 +266,7 @@ class World:
         """As `top`, but exact: half a block on a slab, a bit less on a path."""
         y = self.top(x, z, t)
         n, st = split(self.get((x, y - 1, z), t))
-        low = 0.5 if n.endswith("_slab") and "double" not in n and dict(st).get("type", "bottom") == "bottom" or dict(st).get("cut") == "low" else LOW.get(n, 0.0)
+        low = 0.5 if n.endswith("_slab") and "double" not in n and dict(st).get("type", "bottom") == "bottom" else LOW.get(n, 0.0)
         return y - low
 
     def top(self, x: float, z: float, t: float = 0.0) -> int:
@@ -320,7 +319,7 @@ class World:
     def mow(self, pos=(0, 0), radius: float = 6.0) -> World:
         """Take away grass and flowers around (x, z), so that nothing covers what is filmed there."""
         x0, z0 = float(pos[0]), float(pos[-1])
-        soft = np.array([i > 0 and _soft(n) and split(n)[0] not in ("water", "tide") for i, n in enumerate(self.names)])
+        soft = np.array([i > 0 and _soft(n) and split(n)[0] != "water" for i, n in enumerate(self.names)])
         X, _, Z = self.size
         xx, zz = np.meshgrid(np.arange(X) + self.origin[0] + 0.5 - x0, np.arange(Z) + self.origin[2] + 0.5 - z0, indexing="ij")
         self.base[soft[self.base] & (np.hypot(xx, zz) <= radius)[:, None, :]] = 0
@@ -420,7 +419,7 @@ class World:
         self._links(cells, ids, lib)
         start, mp, muv, mtint, meta, solid, opacity, light = lib.arrays()
         sky, blk = _spread(ids, opacity, light, True), _spread(ids, opacity, light, False)
-        wet = np.array([split(n)[0] in ("water", "flowing_water", "seagrass", "kelp") or split(n)[0] in OWN and not lib.solid[i] for i, n in enumerate(lib.names)])
+        wet = np.array([split(n)[0] in ("water", "flowing_water", "seagrass", "kelp") for n in lib.names])
         o = np.array(self.origin, np.float32)
         none = np.zeros((0, 4, 3), np.float32)
         n = _mesh(ids, start, mp, muv, mtint, meta, solid, wet, sky, blk, o, none, none[..., :2], none, none[:, 0], np.zeros(0, np.int32), np.zeros(0, np.int32), True)
@@ -468,7 +467,7 @@ class World:
                             if solid[lib.ids[self.names[cells[a, y, c]]]] or (linked(other) and other.rsplit("_", 1)[-1] == name.rsplit("_", 1)[-1]) or other.endswith("fence_gate"):
                                 links += d
                     ids[x, y, z] = lib.id(f"{name}[links={links or '-'}]")
-            elif name in ("water", "lava", "tide") and (cells == n).any():
+            elif name in ("water", "lava") and (cells == n).any():
                 at = cells == n
                 above = np.zeros_like(at)
                 above[:, :-1] = at[:, 1:]
@@ -500,8 +499,6 @@ def _soft(block: str) -> bool:
     from minecraftframes.blocks import CARPETS, PLANTS, TALL
 
     n = split(block)[0]
-    if n in OWN:
-        return n in soft_ones()
     return n in PLANTS or n in TALL or n in CARPETS or n.endswith(("_sapling", "_carpet")) or n in ("water", "torch", "pink_petals", "wildflowers", "waterlily", "vine")
 
 
@@ -512,8 +509,6 @@ LOW = {"grass_path": 1 / 16, "farmland": 1 / 16, "bed": 7 / 16, "chest": 2 / 16,
 def _open(block: str) -> bool:
     """One goes through it, or under it."""
     n, st = split(block)
-    if n in OWN:                                                               # "trail" is not a rail
-        return False
     return n in PASSED or n.endswith(("_door", "_button", "_pressure_plate", "lantern", "candle", "torch", "rail", "_sign", "chain", "bell")) and n != "seaLantern" or n == "pointed_dripstone" or (
         n.endswith("trapdoor") and dict(st).get("open") == "true") or n.endswith("fence_gate") and dict(st).get("open") == "true"
 

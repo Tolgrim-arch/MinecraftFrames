@@ -1,6 +1,6 @@
 """Musical: todo cae en el pulso.
 
-Golpe en el primer pulso -> un bloque por pulso -> baile -> el cambio grande -> final que vuelve a la primera imagen.
+Golpe en el primer pulso -> un bloque por pulso -> saltos -> el cambio grande -> final que vuelve a la primera imagen.
 Todo se mide en pulsos, así que sirve con cualquier tempo. Con una canción tuya: MUSICA = "audio/tema.mp3".
 """
 
@@ -14,13 +14,12 @@ GOLPE = "¡§dYA§r!"
 FINAL = "Otra vez"
 
 v = Video("plantilla-musical", music=MUSICA, music_level=0.85, captions=False)
-BLOQUES = ("awning_coral", "amber_lamp", "awning_teal", "pearl_stone", "shell_tile", "dusk_scale", "crate", "sea_glass")
+BLOQUES = ("red_concrete", "orange_concrete", "yellow_concrete", "lime_concrete", "cyan_concrete", "light_blue_concrete", "purple_concrete", "magenta_concrete")
 
 
 # ---- montaje
 def lugar(s, hora="night", bloques=False):
-    s.own_art = True
-    s.world = World.flat(40, "dusk_brick")
+    s.world = World.flat(40, "gray_concrete")
     s.place_time(hora)
     s.light((0, 4, 5), "#FFFFFF", power=3, radius=14)
     if bloques:
@@ -29,17 +28,13 @@ def lugar(s, hora="night", bloques=False):
 
 
 def pareja(s):
-    a = s.mob("lumo", (-0.8, 0))
-    b = s.mob("nerea", (0.8, 0))
-    a.look_at("camera")
-    b.look_at("camera")
-    return a, b
+    return s.block("yellow_concrete", (-1.1, 0, 0)), s.block("cyan_concrete", (1.1, 0, 0))
 
 
 def portada(s):
     lugar(s, bloques=True)
     pareja(s)
-    s.camera.go((0, 1.9, 6.8), (0, 1.1, 0), fov=46).push(0.12, seconds=s.seconds)
+    s.camera.go((0, 2.4, 8.4), (0, 1.0, 0), fov=46).push(0.12, seconds=s.seconds)
 
 
 # 1. golpe: se ve y se oye desde el pulso 0
@@ -61,9 +56,10 @@ s.text(SUBIDA, s.beat(4), y=0.22, enter="pop")
 s = v.scene(beats=8, transition="blocks")
 lugar(s, bloques=True)
 a, b = pareja(s)
-a.dance(0, s.seconds)
-b.dance(0, s.seconds)
-s.camera.go((0, 1.7, 6.4), (0, 1.1, 0), fov=46).orbit((0, 1.1, 0), at=0, seconds=s.seconds, degrees=40)
+for n in range(0, 8, 2):
+    a.jump(at=s.beat(n))
+    b.jump(at=s.beat(n + 1))
+s.camera.go((0, 2.2, 8.0), (0, 1.1, 0), fov=46).orbit((0, 1.1, 0), at=0, seconds=s.seconds, degrees=40)
 for n in (0, 4):
     s.camera.shake(s.beat(n), 0.25, 0.6)
 
@@ -71,7 +67,7 @@ for n in (0, 4):
 s = v.scene(beats=8, transition="zoom")
 lugar(s, "noon", bloques=True)
 a, b = pareja(s)
-a.cheer(at=s.beat(0), seconds=s.beat(4))
+a.spin(at=s.beat(0), seconds=s.beat(4))
 b.jump(at=s.beat(2))
 b.jump(at=s.beat(6))
 s.camera.go((-2.6, 1.4, 5.4), (0, 1.2, 0), fov=50).go((2.6, 2.6, 6.6), (0, 1.1, 0), at=0, seconds=s.seconds)
