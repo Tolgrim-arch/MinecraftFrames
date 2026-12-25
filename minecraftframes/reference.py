@@ -27,12 +27,12 @@ INNER = {"Scene": {"time", "ground", "all_cues", "render", "on_screen", "subtitl
 
 def _more(cls: str, name: str) -> Callable | None:
     """Where the options that a method receives as **something are written."""
-    from minecraftframes import actors, overlay, particles
+    from minecraftframes import actors, news, overlay, particles
 
     if cls != "Scene":
         return {"run": actors.Actor.walk}.get(name) if cls == "Actor" else None
     look = {"mob": actors.Actor, "player": actors.Actor, "item": actors.Item, "block": actors.Block, "picture": actors.Picture, "burst": particles.burst}
-    return look.get(name) or getattr(overlay, name, None)
+    return look.get(name) or getattr(news, name, None) or getattr(overlay, name, None)
 
 
 def _parameters(f: Callable, bare: bool = False) -> list[inspect.Parameter]:

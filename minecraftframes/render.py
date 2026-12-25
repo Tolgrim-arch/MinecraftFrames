@@ -333,11 +333,14 @@ def check(v: Video) -> list[Problem]:
                 add("warning", f"unseen{n}", 0, f"{_who(x)} is never inside the picture")
         for t in (float(a) for a in times):
             _overlays(s, t, add)
+            _covers(s, t, add)
         for o in s.overlays:
             if o.start >= s.seconds:
                 add("error", f"late{id(o)}", s.seconds, f"{o.name} begins at {o.start:.2f} s of the scene, which lasts {s.seconds:.2f}")
             elif o.end <= o.start:
                 add("error", f"never{id(o)}", o.start, f"{o.name} is never seen: it begins at {o.start:.2f} s and ends at {o.end:.2f}")
+            elif (last := max(o.rows, default=o.start)) >= min(o.end, s.seconds) - 0.3:
+                add("warning", f"row{id(o)}", last, f"{o.name}: its last row appears at {last:.2f} s of the scene and there is no time to read it (it ends at {min(o.end, s.seconds):.2f}): lower `every` or lengthen the scene")
         for n, x in enumerate(s.things):
             if getattr(x, "extra", False):                                     # the inhabitants of a stage come and go for ever
                 continue
@@ -396,6 +399,18 @@ def _buried(s: Scene, x: Thing, t: float, add) -> None:
     p = x.pos(t) + (0, min(0.6, x.height * 0.5) * x.size(t), 0)
     if s.world.hides(p, t) and not s.world._free(p, t):
         add("error", f"buried{id(x)}", t, f"{_who(x)} is inside {s.world.get(x.pos(t) + (0, 0.5, 0), t)}: change its place, or give (x, z) so that it stands on the ground")
+
+
+def _covers(s: Scene, t: float, add) -> None:
+    """A card of news over another text: one of them is not read."""
+    on = [o for o in [*s.overlays, *s.subtitles()] if o.start <= t < o.end and o.box]
+    for i, a in enumerate(on):
+        for b in on[i + 1 :]:
+            if not (a.solid or b.solid):
+                continue
+            p, q = a.box(t - a.start), b.box(t - b.start)
+            if min(p[2], q[2]) - max(p[0], q[0]) > 8 and min(p[3], q[3]) - max(p[1], q[1]) > 8:
+                add("warning", f"over{id(a)}{id(b)}", t, f"{a.name} and {b.name} are one over the other: change the y of one, or its `at` and `until`")
 
 
 def _overlays(s: Scene, t: float, add) -> None:

@@ -171,6 +171,8 @@ class Overlay:
     name: str = ""
     box: Callable[[float], tuple[float, float, float, float]] | None = None     # left, top, right, bottom at 1080x1920, for `check`
     layer: int = 0
+    solid: bool = False                                                        # a card that hides what is under it
+    rows: tuple | list = ()                                                    # seconds of the scene in which its parts appear
 
 
 def _pop(t: float, left: float, enter: str, leave: str) -> tuple[float, float, float, float]:

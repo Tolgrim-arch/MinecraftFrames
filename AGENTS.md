@@ -161,6 +161,10 @@ s.build((-2, 0, -2), ["###\n#.#\n###", "###\n#.#\n###", "###\n###\n###"], {"#": 
 
 Los títulos van en y = 0.16 a 0.25 y las frases en y = 0.72 a 0.76: lo demás lo tapan los botones de TikTok, Reels y Shorts. `check` avisa.
 
+### Noticias y tecnología
+
+`s.headline(titular, source=)`, `s.versus(a, b, filas)`, `s.timeline(hitos)`, `s.stat(cifra, frase)`, `s.bars(datos)` y `s.source(texto)` dibujan tarjetas que eligen solas su tamaño. `times=[...]` saca cada fila con una palabra de la narración. La skill `mcf-divulgativo` dice cuánto cabe en cada una.
+
 ### Sonido y voz
 
 Pasos, golpes, bloques, explosiones y voces de las criaturas suenan solos. Para añadir: `s.sound("random.levelup", at)` o `s.sound("synth:whoosh", at)`. La mezcla baja la música bajo la voz y sale a -14 LUFS.
@@ -204,6 +208,7 @@ Con una canción propia basta `Video("x", music="audio/tema.mp3")`: el tempo y e
 | `mobs.py`, `molang.py`, `dragon.py`, `boats.py` | modelos y animaciones oficiales de las criaturas |
 | `raster.py`, `light.py`, `particles.py` | motor 3D, luz y color, partículas |
 | `overlay.py`, `font.py` | textos e interfaz |
+| `news.py` | tarjetas de noticias y tecnología |
 | `sound.py`, `fsb.py`, `voice.py`, `align.py`, `music/` | mezcla, sonidos del juego, voz y música |
 | `tempo.py` | el tempo y el primer pulso de una canción |
 | `render.py`, `cli.py`, `assets.py` | mp4, comandos, descarga de assets |

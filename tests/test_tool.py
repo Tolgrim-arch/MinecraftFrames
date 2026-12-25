@@ -561,3 +561,63 @@ def test_a_song_that_is_not_there_is_told(tmp_path, capsys):
     (tmp_path / "video.py").write_text("from minecraftframes import Video\nv = Video('t', music='audio/nada.mp3')\nv.scene(beats=4)\n")
     assert cli.main(["check", str(tmp_path)]) == 1
     assert "no music 'audio/nada.mp3'" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------------- news and technology
+NEWS = {
+    "headline": lambda s: s.headline("La consola nueva llega sin lector de discos", source="Ejemplo, 24 dic 2026"),
+    "versus": lambda s: s.versus("Java", "Bedrock", [("Mods", "Miles", "Complementos", "left"), ("Año", 2009, 2011)], title="¿Cuál?"),
+    "timeline": lambda s: s.timeline([("2009", "Primera prueba"), ("2011", "Sale completo")], title="Historia"),
+    "stat": lambda s: s.stat(3500000, "jugadores a la vez", suffix="+"),
+    "bars": lambda s: s.bars([("A", 92.5), ("B", 61), ("Nada", 0)], unit=" M", highlight="A"),
+    "source": lambda s: s.source("Ejemplo, 24 dic 2026"),
+}
+
+
+@pytest.mark.parametrize("kind", NEWS)
+def test_news_graphics_stay_where_they_are_seen(kind):
+    _, s = scene()
+    o = NEWS[kind](s)
+    for t in (0.0, 0.2, 1.0, 3.9):
+        picture = np.zeros((1920, 1080, 3), np.uint8)
+        o.draw(overlay.Canvas(picture), t, 4 - t)
+    rows, cols = np.nonzero(picture.any(axis=2))
+    left, top, right, low = overlay.SAFE
+    assert left <= cols.min() and cols.max() < right + 5 and top <= rows.min() and rows.max() < low + 5
+    a, b, c, d = o.box(1)
+    assert a - 2 <= cols.min() and cols.max() <= c + 2 and b - 2 <= rows.min() and rows.max() <= d + 2
+    small = np.zeros((640, 360, 3), np.uint8)                                  # a draft has the same card, smaller
+    o.draw(overlay.Canvas(small), 3.9, 0.1 + 1)
+    assert small.any()
+
+
+def test_numbers_are_written_in_spanish():
+    from minecraftframes.news import number
+
+    assert [number(2009), number(12500), number(3500000.5, 1), number(92.5, 1), number(2500000, group=False)] == ["2009", "12.500", "3.500.000,5", "92,5", "2500000"]
+
+
+@pytest.mark.parametrize(("call", "hint"), [
+    (lambda s: s.headline("palabra " * 90), "shorten the title"), (lambda s: s.versus("a", "b", [("x", "Supercalifragilisticoespialidoso", "1")]), "Supercali"),
+    (lambda s: s.versus("a", "b", [("x", 1)]), "what, left, right"), (lambda s: s.timeline([("2009", "algo " * 40)] * 3), "keep 4 or 5"),
+    (lambda s: s.bars([("a", 1)], highlight="b"), "none of the bars"), (lambda s: s.bars([("a", -1)]), "zero or more"),
+    (lambda s: s.timeline([("1", "a"), ("2", "b")], times=[1]), "one for each"),
+])
+def test_news_graphics_say_what_to_change(call, hint):
+    with pytest.raises(ValueError, match=hint):
+        call(scene()[1])
+
+
+def test_check_sees_late_rows_and_covered_text():
+    v, s = scene(2)
+    s.timeline([("1", "a"), ("2", "b"), ("3", "c")], every=1.0)
+    s.text("encima", y=0.4)
+    found = " ".join(str(p) for p in render.check(v))
+    assert "last row appears" in found and "one over the other" in found
+
+
+def test_the_rows_of_a_card_follow_the_narration():
+    v = Video("t")
+    s = v.scene(say="Primero salió la prueba y después el juego completo.")
+    o = s.timeline([("2009", "Prueba"), ("2011", "Juego")], at="salió", times=["prueba", "juego"])
+    assert o.rows == pytest.approx([s.time("prueba"), s.time("juego")])
