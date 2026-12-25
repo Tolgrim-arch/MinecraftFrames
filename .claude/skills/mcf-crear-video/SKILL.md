@@ -14,7 +14,7 @@ El resultado es `projects/<nombre>/video.py`, sin errores de `check` y **mirado*
    - va al ritmo de una canción: `mcf-musical`
    - lleva narración: `mcf-voz`
 2. **Escribe el plan en el docstring** de `video.py`: una línea por escena con su idea, su lugar y su duración, y las fuentes si hay datos.
-3. `python3 -m minecraftframes new <nombre>` crea un proyecto que ya funciona. Reemplaza sus escenas.
+3. `python3 -m minecraftframes new <nombre> --type <tipo>` si es `curiosidad`, `explicacion`, `noticia`, `polemica` o `musical`: trae gancho, ritmo y cierre; cambias sus textos y borras `EJEMPLO = True`. Sin `--type`, un proyecto mínimo cuyas escenas reemplazas.
 4. **Escribe las escenas** con `mcf-escenas`. Escribe dos, revisa, y sigue: un error de enfoque se corrige una vez y no ocho.
 5. `python3 -m minecraftframes check <nombre>` hasta 0 errores. Lee también los avisos: cada uno se corrige o se explica.
 6. `python3 -m minecraftframes sheet <nombre>` y **abre la imagen**. `check` no sabe si algo se entiende o se ve bien.

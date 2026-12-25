@@ -50,7 +50,7 @@ def _span(text: str) -> tuple[float, float]:
     return out
 
 
-KINDS = ("blocks", "mobs", "items", "sounds", "particles", "music", "worlds", "synths", "stages")
+KINDS = ("blocks", "mobs", "items", "sounds", "particles", "music", "worlds", "synths", "stages", "templates")
 
 
 def _kind(text: str) -> str:
@@ -90,6 +90,7 @@ def _parser() -> argparse.ArgumentParser:
     cmd("doctor", "what is ready and what is missing", False)
     c = cmd("new", "create a project that already works", False)
     c.add_argument("project")
+    c.add_argument("--type", "--tipo", dest="type", help="a whole short of one kind to start from: curiosidad, explicacion, noticia, polemica or musical")
     c = cmd("api", "what can be written in video.py: all of it, or the options of some, such as `api walk text camera.shot`", False)
     c.add_argument("names", nargs="*")
     c = cmd("tempo", "the beats per minute of a song and the second of its first beat", False)
@@ -99,7 +100,7 @@ def _parser() -> argparse.ArgumentParser:
     c.add_argument("styles", nargs="*")
     c.add_argument("--seconds", type=float, default=16.0)
     c.add_argument("--out", default="build/music", help="folder")
-    c = cmd("assets", "find names: blocks, mobs, items, sounds, particles, music, worlds", False)
+    c = cmd("assets", "find names: blocks, mobs, items, sounds, particles, music, worlds, templates", False)
     c.add_argument("what", type=_kind, choices=("install", *KINDS))
     c.add_argument("word", nargs="*", help="only those that contain every word")
     c = cmd("look", "a picture of mobs, blocks or items, to choose them by eye. Options after a colon: horse:white,markings=whitedots,armor=gold", False)
@@ -220,8 +221,11 @@ def _new(a) -> None:
     f = _home() / "projects" / name / "video.py"
     if f.exists():
         raise RuntimeError(f"{f} already exists")
+    from minecraftframes import templates
+
+    text = templates.source(a.type, name) if a.type else START.format(name=name, title=name.replace("-", " "))
     (f.parent / "audio").mkdir(parents=True, exist_ok=True)
-    f.write_text(START.format(name=name, title=name.replace("-", " ")), encoding="utf-8")
+    f.write_text(text, encoding="utf-8")
     print(f"{f}\nNext: edit it, then `python -m minecraftframes check {name}`, `python -m minecraftframes sheet {name}`, and look at the picture")
 
 
@@ -230,6 +234,11 @@ def _assets(a) -> None:
 
     if a.what == "install":
         print(assets.install())
+        return
+    if a.what == "templates":
+        from minecraftframes.templates import TEMPLATES
+
+        print("\n".join(f"{k}: {about}" for k, about in TEMPLATES.items()) + "\nTo start from one: python -m minecraftframes new my-video --type " + next(iter(TEMPLATES)))
         return
     if a.what == "stages":
         from minecraftframes.stages import STAGES

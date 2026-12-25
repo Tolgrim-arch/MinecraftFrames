@@ -285,16 +285,33 @@ def captions(words: list, *, y: float = 0.70, size: int = 11, colour="#FFFFFF", 
 
 
 def _caption(g: list, start: float, end: float, y: float, size: int, colour, accent) -> Overlay:
+    words = [w.text.upper() for w in g]
+    room = 2 * min(540 - SAFE[0], SAFE[2] - 540)                             # centred, so the nearer side of the safe part rules
+
+    def rows_of(widths: list, gap: float, wide: float) -> list[tuple[int, int]]:
+        if sum(widths) + gap * (len(widths) - 1) <= wide or len(widths) < 2:
+            return [(0, len(widths))]
+        half = (len(widths) + 1) // 2
+        return [(0, half), (half, len(widths))]
+
+    def layout(at: int) -> tuple[list, int]:
+        """(rows, size): the size goes down until the widest row, such as one very long word, fits."""
+        widths = [font.width(w, bold=True) for w in words]
+        for s in range(at, 0, -1):
+            rows = rows_of([w * s for w in widths], s, room)
+            wide = max(sum(widths[a:b]) * s + s * (b - a - 1) for a, b in rows)
+            if wide + 4 * s <= room:
+                break
+        return rows, s
+
     def draw(c: Canvas, t: float, left: float) -> None:
         now = start + t
-        px = max(1, round(size * c.k))
+        spans, best = layout(size)
+        px = max(1, round(best * c.k))
         i = max((j for j, w in enumerate(g) if w.start <= now + 0.02), default=0)
         arts = [line_art(w.text.upper(), px, accent if j == i else colour, bold=True, outline="#000000") for j, w in enumerate(g)]
         gap = 1 * px
-        total = sum(a.shape[1] for a in arts) + gap * (len(arts) - 1)
-        rows = [arts]
-        if total > 0.86 * c.W and len(arts) > 1:
-            rows = [arts[: (len(arts) + 1) // 2], arts[(len(arts) + 1) // 2 :]]
+        rows = [arts[a:b] for a, b in spans]
         k = min(1.0, 0.8 + 0.2 * t / 0.08)
         for r, row in enumerate(rows):
             w = sum(a.shape[1] for a in row) + gap * (len(row) - 1)
@@ -305,8 +322,10 @@ def _caption(g: list, start: float, end: float, y: float, size: int, colour, acc
                 x += (a.shape[1] + gap) * k
 
     def box(t: float):
-        w = font.width(" ".join(x.text.upper() for x in g), bold=True) * size
-        return 540 - w / 2, y * 1920 - 60, 540 + w / 2, y * 1920 + 60
+        rows, s = layout(size)
+        w = max(sum(font.width(x, bold=True) for x in words[a:b]) * s + s * (b - a - 1) for a, b in rows)
+        high = 60 + (len(rows) - 1) * 6 * s
+        return 540 - w / 2, y * 1920 - high, 540 + w / 2, y * 1920 + high
 
     return Overlay(start, end, draw, "captions", box, 6)
 

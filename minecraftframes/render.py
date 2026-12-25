@@ -322,6 +322,9 @@ def check(v: Video) -> list[Problem]:
                 _music_file(v)
             except RuntimeError as e:
                 out.append(Problem("error", "video", str(e)))
+    code = v.folder / "video.py" if v.folder else None
+    if code and code.is_file() and re.search(r"(?m)^EJEMPLO\s*=\s*True", code.read_text(encoding="utf-8")):
+        out.append(Problem("warning", "video", "it still has the example texts of its template: write yours and delete the line EJEMPLO = True"))
     if v.heard and not v.heard.sure:
         out.append(Problem("warning", "video", f"the tempo of {v.music} is not clear, {v.bpm:g} bpm is a guess: ask the person and write Video(..., bpm=...)"))
     for i, s in enumerate(v.scenes, 1):
