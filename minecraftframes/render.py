@@ -152,6 +152,8 @@ def render(folder: str | Path, *, quality: str = "draft", span: tuple[float, flo
     a, b = (0, v.frames) if span is None else (max(0, round(span[0] * v.fps)), min(v.frames, round(span[1] * v.fps)))
     if b <= a:
         raise RuntimeError(f"nothing to render: the video lasts {v.duration:.1f} s")
+    if quality == "final" and (bad := [str(p) for p in check(v) if COVERED in p.text]):   # not even with --force: it would be published
+        raise RuntimeError("\n".join([*bad, "no final video while something is under what the apps draw: move it inside the free part (`frame --zones` shows it)"]))
     t0 = time.time()
     info = audio(v, build / "audio.wav")
     cpus = os.cpu_count() or 2
@@ -435,6 +437,9 @@ def _covers(s: Scene, t: float, add) -> None:
                 add("warning", f"over{id(a)}{id(b)}", t, f"{a.name} and {b.name} are one over the other: change the y of one, or its `at` and `until`")
 
 
+COVERED = "goes under what the apps draw over the video"
+
+
 def _overlays(s: Scene, t: float, add) -> None:
     on = [o for o in [*s.overlays, *s.subtitles()] if o.start <= t < o.end and o.box]
     boxes = [(o, o.box(t - o.start)) for o in on]
@@ -442,7 +447,7 @@ def _overlays(s: Scene, t: float, add) -> None:
     for o, (a, b, c, d) in boxes:
         right = overlay.right_edge(d)
         if a < left - 8 or c > right + 8 or b < top - 8 or d > low + 8:
-            add("warning", f"safe{o.name}", t, f"{o.name} goes under what the apps draw over the video, see it with `frame --zones` ({a:.0f},{b:.0f} to {c:.0f},{d:.0f}; free: {left},{top} to {right},{low})")
+            add("error", f"safe{o.name}", t, f"{o.name} {COVERED}, see it with `frame --zones` ({a:.0f},{b:.0f} to {c:.0f},{d:.0f}; free: {left},{top} to {right},{low})")
         if a < 0 or c > 1080 or b < 0 or d > 1920:
             add("error", f"cut{o.name}", t, f"{o.name} is cut by the edge: make it smaller or shorter")
         if o.name.startswith("text") and (bad := font.known(o.name[6:-1])):

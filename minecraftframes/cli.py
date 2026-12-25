@@ -129,7 +129,7 @@ def _parser() -> argparse.ArgumentParser:
     c.add_argument("--span", type=_span, help="only these seconds, such as 3-7.5")
     c.add_argument("--workers", type=int)
     c.add_argument("--out")
-    c.add_argument("--force", action="store_true", help="also with errors of `check`")
+    c.add_argument("--force", action="store_true", help="also with errors of `check`, except what the apps would cover")
     c = cmd("light", "a copy of the final mp4 under 7 MB, to send it or to save it in Google Drive")
     c.add_argument("--megabytes", type=float, default=6.6)
     c = cmd("gif", "an animated GIF of a scene or of some seconds, or one for each scene: for a README, a chat or a demonstration")

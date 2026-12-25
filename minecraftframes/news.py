@@ -13,7 +13,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from minecraftframes import font
-from minecraftframes.overlay import ENTRANCES, SAFE, Canvas, Overlay, _pop, _wrap_coded, line_art, plain, rgb, scaled, slide
+from minecraftframes.overlay import ENTRANCES, FREE, Canvas, Overlay, _pop, _wrap_coded, keep, line_art, plain, rgb, scaled, slide
 
 INK, DIM, SLATE, EDGE, TRACK = "#FFFFFF", "#AEB9CC", "#161C2B", "#05070D", "#2C354A"
 DOTS = (7, 6, 5, 4)                                  # sizes of a dot of the font, from the biggest to the smallest that a phone still reads
@@ -122,7 +122,7 @@ def _overlay(plan: _Plan, name: str, start: float, end: float, *, x: float, y: f
     if enter not in ENTRANCES or enter == "type":
         raise ValueError(f"no entrance {enter!r}: use {', '.join(e for e in ENTRANCES if e != 'type')}")
     base = _card(plan.w, plan.h, px, accent)
-    cy = min(max(y * 1920, SAFE[1] + plan.h / 2), SAFE[3] - plan.h / 2)       # between the top bar and the description
+    cy = keep(y * 1920, plan.h / 2, plan.h / 2)                                # between the top bar and the description
     cx = slide(x * 1080, plan.w, cy + plan.h / 2)                             # and aside from the buttons
 
     def draw(c: Canvas, t: float, left: float) -> None:
@@ -142,7 +142,7 @@ def _overlay(plan: _Plan, name: str, start: float, end: float, *, x: float, y: f
 def _room(width: float) -> int:
     if not 0.3 <= width <= 0.9:
         raise ValueError(f"width is a share of the screen from 0.3 to 0.9, not {width}")
-    return round(width * 1080)
+    return min(round(width * 1080), FREE)                                      # never wider than what the apps leave free
 
 
 # ----------------------------------------------------------------------------- headline

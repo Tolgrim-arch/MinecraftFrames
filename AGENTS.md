@@ -150,8 +150,8 @@ s.build((-2, 0, -2), ["###\n#.#\n###", "###\n#.#\n###", "###\n###\n###"], {"#": 
 
 `s.text(texto, at, until, x=, y=, size=, enter="pop|fade|drop|slam|left|right|type")`. Sin `size`, sale lo más grande que cabe. Un contador: `s.text(lambda t: f"{int(t * 100)}")`. Además: `hearts`, `hotbar`, `toast` (logro), `tooltip`, `bossbar`, `chat`, `image` (una foto real encima) y `crosshair`.
 
-Las apps dibujan encima del video. La zona libre, en 1080x1920, va de x = 120 a 960 y de y = 288 a 1440; de y = 840 hacia abajo termina en x = 888, por la columna de me gusta y comentarios (`SAFE` y `BUTTONS` en `overlay.py`).
-Los textos, subtítulos, tarjetas e interfaz se acomodan solos: se corren o se achican. `check` avisa de lo que aun así quede tapado y `frame` o `sheet` con `--zones` lo enseñan.
+**Obligatorio en todo video: nada que haya que leer queda fuera de la zona segura.** Las apps dibujan encima del video. La zona libre, en 1080x1920, va de x = 120 a 960 y de y = 288 a 1440; de y = 840 hacia abajo termina en x = 888, por la columna de me gusta y comentarios (`SAFE` y `BUTTONS` en `overlay.py`).
+Los textos, subtítulos, tarjetas e interfaz se acomodan solos, se escriba la posición o el tamaño que se escriba: se corren o se achican. Si aun así algo queda tapado, `check` da un error y `render --final` no lo genera, tampoco con `--force`. `frame` o `sheet` con `--zones` lo enseñan.
 Los títulos van en y = 0.17 a 0.25 y las frases en y = 0.68 a 0.72. Los subtítulos van en y = 0.64.
 La zona es para publicaciones normales; un anuncio de Reels o Shorts pide además no bajar de y = 1248 (la línea blanca de `--zones`).
 
@@ -203,6 +203,7 @@ Con una canción propia basta `Video("x", music="audio/tema.mp3")`: el tempo y e
 
 ## Reglas del repositorio
 
+- **Zona segura, siempre.** No cambies `SAFE` ni `BUTTONS`, no añadas opciones para saltarlas y no escribas texto real dentro de imágenes o carteles del mundo para esquivarlas: va con `s.text` o una tarjeta. Lo nuevo que se dibuje encima del video usa `keep` y `slide` de `overlay.py`.
 - **Solo Minecraft original.** No inventes ni añadas personajes, criaturas, bloques ni mundos propios.
 
 - **Nunca subas los assets de Mojang, ni videos, ni audios.** Las únicas imágenes en movimiento son los GIF livianos de `docs/`, que muestra el README. El `.gitignore` ya los deja fuera. Los assets viven en `~/.cache/minecraftframes` (se cambia con `MCF_CACHE`, o `MCF_ASSETS` para usar una copia propia).

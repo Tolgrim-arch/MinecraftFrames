@@ -5,7 +5,7 @@ description: Úsala al renderizar, exportar, entregar o subir un video de Minecr
 
 # Renderizar y entregar
 
-1. `check <nombre>`: 0 errores.
+1. `check <nombre>`: 0 errores. Nada bajo las barras ni los botones de las apps: es obligatorio y `render --final` se niega, también con `--force`.
 2. `sheet <nombre>`: mirada después del último cambio.
 3. `python3 -m minecraftframes render <nombre> --final`
 4. Mira un fotograma: `frame <nombre> 1 --final`.

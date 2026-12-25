@@ -22,6 +22,8 @@ Una fricción encontrada haciendo un video se arregla aquí, para que no le pase
 
 No quites funciones, escenarios ni el estilo visual sin que lo pidan.
 
+La zona segura es obligatoria: nada nuevo que se dibuje encima del video puede salirse de ella ni traer una opción para hacerlo. Usa `keep` y `slide` de `overlay.py` y añade el caso a `FORCED` en `tests/test_tool.py`.
+
 ## Añadir
 
 | Qué | Dónde |

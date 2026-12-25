@@ -184,7 +184,7 @@ def test_check_finds_what_is_wrong():
     s.world.fill((-1, 0, -1), (1, 3, 1), "stone")
     s.mob("pig", (0, 0, 0))
     s.camera.go((0.5, 1.5, 0.5), (5, 1, 5))
-    s.text("Un texto muy largo que no cabe", size=30, lines=1)
+    s.overlays.append(overlay.Overlay(0, 2, lambda c, t, left: None, "mine", lambda t: (-50, 500, 500, 600)))  # drawn by hand: the tool cannot move it
     s.text("tarde", at=9)
     found = " ".join(str(p) for p in render.check(v))
     for text in ("camera is inside", "pig is inside", "cut by the edge", "begins at 9.00"):
@@ -696,3 +696,48 @@ def test_frame_with_zones_shades_what_the_apps_cover():
     picture = np.zeros((1920, 1080, 3), np.uint8)
     overlay.draw_zones(overlay.Canvas(picture))
     assert picture[10, 10].any() and picture[1900, 540].any() and picture[1200, 930].any() and not picture[700, 540].any()
+
+
+FORCED = {                                                                    # what a video.py could write to leave the free part
+    "text at the very bottom": lambda s: s.text("abajo del todo", y=0.99),
+    "text over the top": lambda s: s.text("arriba del todo", y=0.0),
+    "huge size": lambda s: s.text("Extraordinariamente", size=30),
+    "many lines": lambda s: s.text("uno\n" * 14, size=12, lines=20),
+    "low captions": lambda s: None,
+    "hearts": lambda s: s.hearts(10, y=0.97, size=30),
+    "hotbar": lambda s: s.hotbar(["bread"], y=0.0, size=20),
+    "toast": lambda s: s.toast("Logro", "bread", y=0.95, sound=False),
+    "tooltip": lambda s: s.tooltip("Objeto", ["línea"] * 20, y=0.99, size=20),
+    "bossbar": lambda s: s.bossbar("Un jefe con un nombre larguísimo de verdad", 0.5, y=0.0, size=12),
+    "chat": lambda s: s.chat([(0, "<Ana> hola")] * 5, y=0.99, size=40, width=1.0),
+    "image": lambda s: s.image(np.full((64, 8, 4), 255, np.uint8), y=0.9, width=0.9),
+    "wide card": lambda s: s.headline("Noticia", width=0.9, y=0.99),
+    "low source": lambda s: s.source("Ejemplo", y=0.99),
+}
+
+
+@pytest.mark.parametrize("name", sorted(FORCED))
+def test_the_free_part_cannot_be_left(name):
+    v, s = scene()
+    if name == "low captions":
+        v.captions = {"y": 0.97, "size": 30}
+        s = v.scene(say="Los subtítulos extraordinariamente largos.")
+    if name == "image":
+        v.load_image = lambda file: file
+    FORCED[name](s)
+    left, top, right, low = overlay.SAFE
+    for o in [*s.overlays, *s.subtitles()]:
+        rows, cols = _drawn(o, 1.0)
+        assert rows.min() >= top - 8 and rows.max() < low + 8 and cols.min() >= left - 8 and cols.max() < right + 8, (rows.min(), rows.max(), cols.min(), cols.max())
+        under = rows > overlay.BUTTONS[1] + 8
+        assert not under.any() or cols[under].max() < overlay.BUTTONS[0] + 8
+    assert not [str(p) for p in render.check(v) if "apps draw" in p.text]
+
+
+def test_the_final_video_is_not_made_with_something_under_the_apps(tmp_path):
+    (tmp_path / "video.py").write_text(
+        "from minecraftframes import Video\nfrom minecraftframes.overlay import Overlay\nv = Video('x', music=None)\ns = v.scene(1)\ns.sky_colour = '#000000'\n"
+        "s.overlays.append(Overlay(0, 1, lambda c, t, left: None, 'mine', lambda t: (0, 1700, 1080, 1800)))\n", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="apps draw"):
+        render.render(tmp_path, quality="final")
+    assert cli.main(["render", str(tmp_path), "--final", "--force"]) == 1
