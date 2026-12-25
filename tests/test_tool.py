@@ -784,3 +784,54 @@ def test_shot_of_several_frames_them_all():
         assert 0.2 < y < 0.8
     with pytest.raises(ValueError, match="only actors"):
         s.camera.shot([a, (0, 0, 0)])
+
+
+def test_armor_covers_the_body_and_follows_it():
+    _, s = scene()
+    bare, dressed = s.player((0, 0)), s.player((3, 0), armor="diamond")
+    plain, full = bare.quads(0.3, s.textures), dressed.quads(0.3, s.textures)
+    assert len(full) > len(plain)
+    assert np.ptp(full.p[..., 0]) > np.ptp(plain.p[..., 0])                  # it goes outside the skin
+    skin = len(plain)
+    dressed.wave(at=1, seconds=1.5)
+    moved = np.abs(dressed.quads(1.7, s.textures).p[skin:] - full.p[skin:]).max(axis=(1, 2))
+    assert moved.max() > 0.3                                                 # the sleeve goes with the arm
+
+
+def test_armor_is_put_on_and_taken_off():
+    _, s = scene()
+    a = s.player((0, 0))
+    a.wear(helmet="iron_helmet", at=1).wear(chestplate="elytra", at=2).wear("none", at=3)
+    n = [len(a.quads(t, s.textures)) for t in (0.5, 1.5, 2.5, 3.5)]
+    assert n[0] == n[3] < n[1] < n[2]
+    assert [a.wearing("helmet", t) for t in (0.5, 1.5, 3.5)] == [None, "iron", None]
+    assert [c[1] for c in s.cues] == ["armor.equip_iron", "armor.equip_elytra"]
+    for name in ("leather", "chainmail", "gold", "netherite", "copper"):
+        assert len(s.player((0, 0), armor=name).quads(0.3, s.textures)) > n[0]
+    assert len(s.player((0, 0), helmet="turtle").quads(0.3, s.textures)) > n[0]
+    assert len(s.mob("zombie", (0, 0), armor="iron").quads(0.3, s.textures)) > len(s.mob("zombie", (0, 0)).quads(0.3, s.textures))
+
+
+def test_the_elytra_is_behind_and_opens_to_glide():
+    _, s = scene(6)
+    a = s.player((0, 3, 0), chestplate="elytra")                              # it looks south: its back is north, -z
+    bare = s.player((0, 3, 0))
+    wings = a.quads(0.3, s.textures).p[len(bare.quads(0.3, s.textures)) :]
+    assert wings[..., 2].mean() < -0.1
+    folded = np.ptp(wings[..., 0])
+    a.glide((0, 3, 12), at=1, seconds=3)
+    q = a.quads(2.5, s.textures).p
+    assert np.ptp(q[-len(wings) :][..., 0]) > folded * 1.6
+    assert np.ptp(q[..., 1]) < 1.0 < np.ptp(q[..., 2])                        # it lies along the way it flies
+    assert abs(a.centre(2.5)[1] - 3) < 1e-6
+
+
+@pytest.mark.parametrize(("call", "hint"), [
+    (lambda s: s.player((0, 0), armor="diamnd"), "diamond"), (lambda s: s.player((0, 0), armor="elytra"), "chestplate"),
+    (lambda s: s.player((0, 0), boots="iron_helmet"), "boots='iron'"), (lambda s: s.player((0, 0), leggings="turtle"), "helmet"),
+    (lambda s: s.mob("pig", (0, 0), helmet="iron"), "wears no helmet"), (lambda s: s.player((0, 0)).glide((0, 5, 5)), "elytra"),
+    (lambda s: s.player((0, 0)).wear(), "what to put on"),
+])
+def test_armor_errors_carry_the_answer(call, hint):
+    with pytest.raises(ValueError, match=hint):
+        call(scene()[1])

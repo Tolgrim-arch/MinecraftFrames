@@ -83,6 +83,10 @@ def options(name: str) -> str:
         out.append("saddle: True")
     if n == "sheep":
         out.append(f"dye: {', '.join(DYES)}, or #RRGGBB")
+    from minecraftframes import armor as gear  # it is written over the models of this module
+
+    if n in gear.WEARERS:
+        out.append(gear.describe())
     if "baby" in d["geometry"] or n == "happy_ghast":
         out.append("baby: True")
     return "\n".join(out)

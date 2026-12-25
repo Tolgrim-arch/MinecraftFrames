@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from minecraftframes import armor as gear
 from minecraftframes import assets, molang, shapes
 from minecraftframes.blocks import sound_of
 from minecraftframes.mobs import CARRIES, FLOATING, FLYERS, SWIMMERS, VEHICLES, Model, _cube, geometry, resolve
@@ -250,8 +251,15 @@ class Actor(Thing):
 
     def __init__(self, scene: Scene, kind: str, pos, *, face=None, scale: float = 1.0, variant: str = "default", baby: bool = False, skin: str | None = None, dye: str | tuple | None = None,
                  profession: str | None = None, biome: str | None = None, level: int | str = 0, markings: str | None = None, armor: str | None = None,
-                 saddle: bool = False, ground: bool | None = None) -> None:
+                 saddle: bool = False, ground: bool | None = None, helmet: str | None = None, chestplate: str | None = None, leggings: str | None = None, boots: str | None = None) -> None:
         self.kind = resolve(kind)
+        slots, put = {"helmet": helmet, "chestplate": chestplate, "leggings": leggings, "boots": boots}, {}
+        if self.kind in gear.WEARERS:
+            put, armor = gear.outfit(armor, **slots), None
+        elif said := [k for k, v in slots.items() if v is not None]:
+            raise ValueError(f"a {self.kind} wears no {said[0]}: only {', '.join(sorted(gear.WEARERS))}")
+        if any(put.values()) and baby:
+            raise ValueError(f"a baby {self.kind} wears no armor")
         self.look = {"variant": variant, "baby": baby, "skin": skin, "dye": dye, "profession": profession, "biome": biome or (scene.world.biome if scene.world else "plains"), "level": level,
                      "markings": markings, "armor": armor, "saddle": saddle}
         self.model = Model(scene.textures, kind, **self.look)
@@ -266,6 +274,8 @@ class Actor(Thing):
         self.swell_ch = Channel(0.0)
         self.questions: list[tuple[float, dict]] = []
         self.swims: list[tuple[float, float, bool]] = []
+        self.glides: list[tuple[float, float]] = []
+        self.dressed: list[tuple[float, str, str | None, str | None]] = [(-1e9, slot, name, dye if isinstance(dye, str) else None) for slot, name in put.items() if name]
         self.up, self.blocks = 0.0, self._blocks(variant)
         if self.kind != "ender_dragon" and scale:                              # its size as it stands, not as it is in the file
             p = self.quads(0.3, scene.textures).moved(np.linalg.inv(self.matrix(0.3))).p
@@ -368,17 +378,107 @@ class Actor(Thing):
         self.arrives = t
         return self
 
+    def glide(self, *to, at=0.0, seconds: float | None = None, speed: float = 9.0, sound: bool = True) -> Actor:
+        """Fly with the elytra through one or more points (x, y, z), lying, with the wings open. It needs chestplate="elytra". To land, end the last point on the ground."""
+        t = begin = self.scene.time(at)
+        if self.kind != "player":
+            raise ValueError("only a player glides")
+        if self.wearing("chestplate", t) != "elytra":
+            raise ValueError('to glide it needs the elytra: s.player(..., chestplate="elytra"), or wear(chestplate="elytra") before')
+        if not to:
+            raise ValueError("glide needs at least one point: glide((10, 6, 0), at=1)")
+        start = tuple(float(v) for v in self.pos(t))
+        pts = [start]
+        for p in to:
+            p = tuple(float(v) for v in p)
+            pts.append(p if len(p) == 3 else (p[0], pts[-1][1], p[1]))
+        total = sum(math.dist(a, b) for a, b in itertools.pairwise(pts)) or 1e-6
+        v = total / seconds if seconds else speed
+        self.path.to(start, t, 0.0)
+        self.grounded = False
+        for i, (a, p) in enumerate(itertools.pairwise(pts)):
+            sec = max(math.dist(a, p) / v, 1e-3)
+            self.path.to(p, t, sec, "linear")
+            flat = math.hypot(p[0] - a[0], p[2] - a[2])
+            turning = min(0.4, sec) if i or t > 0 else 0.0
+            if flat > 1e-3:
+                self.turn(math.degrees(math.atan2(-(p[0] - a[0]), p[2] - a[2])), t, turning)
+            self.tilt.to(math.degrees(math.atan2(p[1] - a[1], max(flat, 1e-3))), t, turning)
+            t += sec
+        self.tilt.to(0.0, t, 0.4)
+        self.glides = [(a, min(b, begin)) for a, b in self.glides if a < begin]
+        self.glides.append((begin, t))
+        if sound:
+            self.scene.sound("synth:whoosh", begin, 0.7, where=self)
+        self.arrives = t
+        return self
+
+    def wear(self, armor: str | None = None, at=0.0, helmet: str | None = None, chestplate: str | None = None, leggings: str | None = None, boots: str | None = None, dye: str | None = None,
+             sound: bool = True) -> Actor:
+        """Put on, change or take off ("none") armor during the scene. armor: the four pieces at once. chestplate="elytra" for the wings. dye: the colour of the leather."""
+        t = self.scene.time(at)
+        if self.kind not in gear.WEARERS:
+            raise ValueError(f"a {self.kind} wears no armor: only {', '.join(sorted(gear.WEARERS))}")
+        if self.look["baby"]:
+            raise ValueError(f"a baby {self.kind} wears no armor")
+        put = gear.outfit(armor, helmet=helmet, chestplate=chestplate, leggings=leggings, boots=boots)
+        if not put:
+            raise ValueError('wear needs what to put on: wear("diamond"), wear(chestplate="elytra"), or wear("none") to take all off')
+        self.dressed += [(t, slot, name, dye) for slot, name in put.items()]
+        if sound and t > 0 and (names := [n for n in put.values() if n]):
+            kind = {"chainmail": "chain", "golden": "gold", "turtle": "generic"}.get(names[-1], names[-1])
+            self.scene.sound(f"armor.equip_{kind}", t, 0.8, where=self)
+        return self
+
+    def _dressed(self, slot: str, t: float) -> tuple[str | None, str | None]:
+        out = (None, None)
+        for at, s, name, dye in sorted(self.dressed, key=lambda x: x[0]):
+            if s == slot and at <= t + 1e-6:
+                out = (name, dye)
+        return out
+
+    def wearing(self, slot: str, t: float) -> str | None:
+        """What it has in a slot at that second."""
+        return self._dressed(slot, t)[0]
+
+    def _ramp(self, spans: list, i: int, t: float) -> float | None:
+        """How much of the pose of a span (swim, glide) there is at t: it comes in and goes out in 0.4 s. None outside of it."""
+        a, b = spans[i][:2]
+        if not a <= t <= b + 0.4:
+            return None
+        new = 1.0 if i and a - spans[i - 1][1] < 0.05 or a <= 0 else min(1.0, (t - a) / 0.4)
+        goes = i + 1 < len(spans) and spans[i + 1][0] - b < 0.05
+        return EASES["smooth"](min(new, 1.0 if goes or b >= self.scene.seconds - 0.05 else max(0.0, (b + 0.4 - t) / 0.4)))
+
+    def _gliding(self, t: float) -> float:
+        for i in range(len(self.glides)):
+            if (k := self._ramp(self.glides, i, t)) is not None:
+                return k
+        return 0.0
+
     def _lying(self, t: float) -> tuple[float, bool]:
         """(how much it lies in the water, 0..1, and whether it dives)."""
-        for i, (a, b, under) in enumerate(self.swims):
-            if a <= t <= b + 0.4:
-                new = 1.0 if i and a - self.swims[i - 1][1] < 0.05 or a <= 0 else min(1.0, (t - a) / 0.4)
-                goes = i + 1 < len(self.swims) and self.swims[i + 1][0] - b < 0.05
-                return EASES["smooth"](min(new, 1.0 if goes or b >= self.scene.seconds - 0.05 else max(0.0, (b + 0.4 - t) / 0.4))), under
+        for i, (_, _, under) in enumerate(self.swims):
+            if (k := self._ramp(self.swims, i, t)) is not None:
+                return k, under
         return 0.0, False
 
+    def _gear(self, t: float, tx: Textures, m: np.ndarray, by: dict, bones: np.ndarray) -> list[Quads]:
+        """The armour and the elytra that it wears now."""
+        out = []
+        for slot in gear.SLOTS if self.dressed else ():
+            name, dye = self._dressed(slot, t)
+            if name == "elytra":
+                glide = self._gliding(t)
+                ahead = np.array(self.path(t + 0.05), float) - self.path(t - 0.05) if glide else (0, 0, 0)
+                sneak = max((min(1.0, (t - a) / 0.18, (a + s - t) / 0.18) for a, s, k, _ in self.acts if k == "sneak" and a <= t < a + s), default=0.0)
+                out.append(gear.elytra(tx, m, by["body"], *gear.wings(glide, gear.descent(ahead), sneak, self._lying(t)[0])))
+            elif name:
+                out.append(gear.worn(self.model, tx, slot, name, dye, m, bones))
+        return out
+
     def centre(self, t: float) -> np.ndarray:
-        return self.pos(t) + (0, self.height * self.size(t) / 2 * (1 - self._lying(t)[0]), 0)
+        return self.pos(t) + (0, self.height * self.size(t) / 2 * (1 - max(self._lying(t)[0], self._gliding(t))), 0)
 
     def fish(self, spot, at=0.0, bite=None, catch: str | None = "cod", rod: str = "fishing_rod", seconds: float | None = None, **look) -> Cast:
         """Cast the line to a point of the water (x, y, z), wait, and at `bite` pull out what bit: a creature, which hangs from the line. catch=None: nothing bites.
@@ -600,10 +700,18 @@ class Actor(Thing):
 
         player, arms = self.kind == "player", self.humanoid
         lying, under = self._lying(t)
+        glide = self._gliding(t)
         if lying > 0:
             self._stroke(t, lying, under, add)
+        if glide > 0:
+            add("head", (-72 * glide, 0, 0))
+            for side, s in (("right", 1), ("left", -1)):
+                add(f"{side}arm", (0, 0, s * (9 + 2 * math.sin(t * 9)) * glide))
+                add(f"{side}leg", (0, 0, s * 2 * glide))
+        lying = max(lying, glide)
         if player and lying < 1:
             far, v = self._gait(t)
+            v *= 1 - glide
             s = math.cos(math.radians(far * 38.17)) * v
             add("rightleg", (s * 80, 0, 0))
             add("leftleg", (-s * 80, 0, 0))
@@ -747,9 +855,10 @@ class Actor(Thing):
         k = self.model.scale
         m = m @ np.diag([k, k, k, 1.0])
         m[1, 3] += down * self.size(t)
-        lie = self._lying(t)[0]
+        swim, glide = self._lying(t)[0], self._gliding(t)
+        lie = max(swim, glide)
         if lie > 0:                                                            # face down, around the middle of its body
-            a, r = math.radians(84 * lie), np.eye(4)
+            a, r = math.radians(84 * swim if swim > glide else 90 * glide), np.eye(4)
             r[1, 1] = r[2, 2] = math.cos(a)
             r[1, 2], r[2, 1] = math.sin(a), -math.sin(a)
             r[:3, 3] = r[:3, :3] @ (0, -self.height / 2 / k * lie, 0)
@@ -786,6 +895,7 @@ class Actor(Thing):
             h = by[bone].copy() if bone else np.eye(4)
             h[:3, 3] /= 16
             parts.append(shape.moved(m @ h @ where))
+        parts += self._gear(t, tx, m, by, bones)
         q = self.lit(Quads.join(parts), t)
         s = self.swell_ch(t)
         if s > 0 and int(s * s * 14) % 2:

@@ -142,6 +142,8 @@ s.build((-2, 0, -2), ["###\n#.#\n###", "###\n#.#\n###", "###\n###\n###"], {"#": 
   - Caballo: `variant="black", markings="whitedots", armor="diamond", saddle=True`. Llama: `armor="red"` es su alfombra. Nautilo: `armor=` y `saddle=`.
   - Oveja: `dye="pink"`. Pez tropical: `variant="typeB", dye=("blue", "yellow"), markings=2`. Creeper cargado: `variant="charged"`. Barca: `boat` o `chest_boat` con `variant="cherry"` (`bamboo` es la balsa).
 - **Montar**: `steve.sit_on(caballo, at=1)` lo sienta a su altura y gira con él. Vale para barcas, carros y cualquier criatura.
+- **Armadura** (jugadores, zombis, esqueletos y soporte de armaduras): `s.player(pos, armor="diamond")` pone las cuatro piezas; `helmet=`, `chestplate=`, `leggings=` y `boots=` cambian una. Materiales: leather (con `dye="red"`), chainmail, iron, golden, diamond, netherite, copper y, solo casco, `helmet="turtle"`. Durante la escena: `a.wear("iron", at=2)`, `a.wear("none", at=4)`; suena sola.
+- **Élitros**: `chestplate="elytra"` (van en lugar del peto). `a.glide((0, 8, 4), (0, 0, 16), at=1, seconds=3)` vuela acostado con las alas abiertas; para aterrizar, el último punto va en el suelo. Solo jugadores.
 - **Nadar**: `a.swim((4, -0.1, 15), at=0, seconds=5)` va por la superficie si no hay agua encima, y bucea si la hay (`under=True` o `False` lo fija). Su posición es el centro del cuerpo. También mueve a los peces.
 - **Pescar**: `line = a.fish((5, -0.1, 14), at=0.2, bite=3.4)` lanza, espera y saca un pez, que queda en `line.fish`. `catch=None`: no pica nada. Entre `at` y `bite`, al menos 1,4 s.
 - **Comerciar**: `a.trade(otro, give="emerald", get="bread", at=0.5)` dura 3 s. Nadar, pescar y comerciar valen para cualquiera con brazos.
