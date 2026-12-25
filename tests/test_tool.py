@@ -106,7 +106,7 @@ def test_shot_keeps_the_actor_in_the_picture():
 
 
 @pytest.mark.parametrize("make", [
-    lambda s: s.player((0, 0)).hold("diamond_sword").wave(0).point(0).nod(0).shake(0).cheer(0).sit(0).sneak(0).dance(0),
+    lambda s: s.player((0, 0), variant="alex").hold("apple", hand="left").hold("diamond_sword").wave(0).point(0).nod(0).shake(0).cheer(0).sit(0).sneak(0).dance(0),
     lambda s: s.mob("villager", (0, 0), profession="librarian").say(at=0).hurt(0),
     lambda s: s.mob("sheep", (0, 0), dye="red", baby=True).tremble(0).pose({"head": (0, 30, 0)}, at=0),
     lambda s: s.item("diamond", (0, 0)).collect(s.player((1, 1)), at=1),
@@ -741,3 +741,30 @@ def test_the_final_video_is_not_made_with_something_under_the_apps(tmp_path):
     with pytest.raises(RuntimeError, match="apps draw"):
         render.render(tmp_path, quality="final")
     assert cli.main(["render", str(tmp_path), "--final", "--force"]) == 1
+
+
+def test_each_hand_holds_its_own_thing(engine):
+    def seen(**left):
+        _, s = scene()
+        a = s.player((0, 0)).hold("diamond_sword")
+        if left:
+            a.hold(left["item"], hand="left")
+        s.camera.shot(a, "full")
+        return a, len(a.quads(0.1, s.textures).p)
+
+    _, alone = seen()
+    two, both = seen(item="torch")
+    assert both > alone
+    assert two._holding(0.1).name == "diamond_sword"                       # the left one does not take the right one's place
+    assert two._holding(0.1, "left").name == "torch"
+    two.hold(None, at=0.5, hand="left")
+    assert two._holding(1.0, "left") is None
+    assert two._holding(1.0) is not None
+    with pytest.raises(ValueError, match="right"):
+        two.hold("apple", hand="up")
+
+
+def test_a_shield_is_refused_and_not_drawn_as_a_white_square():
+    _, s = scene()
+    with pytest.raises(ValueError, match="shield"):
+        s.player((0, 0)).hold("shield")

@@ -260,7 +260,7 @@ class Actor(Thing):
         super().__init__(scene, pos, face=face, scale=scale, grounded=on_ground and len(pos) == 2)
         self.eyes: list[tuple[float, object]] = []
         self.acts: list[tuple[float, float, str, dict]] = []
-        self.held: list[tuple[float, Thing | None]] = []
+        self.held: list[tuple[float, str, Thing | None]] = []
         self.poses: list[tuple[float, float, dict]] = []
         self.dead: float | None = None
         self.swell_ch = Channel(0.0)
@@ -543,9 +543,11 @@ class Actor(Thing):
         self.swell_ch.to(0.0, self.scene.time(at), seconds)
         return self
 
-    def hold(self, item: str | None, at=0.0):
-        """An item, or a block, in the right hand. None = nothing."""
-        self.held.append((self.scene.time(at), None if item is None else _in_hand(self.scene, item)))
+    def hold(self, item: str | None, at=0.0, hand: str = "right"):
+        """An item, or a block, in the right hand, or in the left one with hand="left". None = nothing."""
+        if hand not in ("right", "left"):
+            raise ValueError(f'hand="{hand}": it is "right" or "left"')
+        self.held.append((self.scene.time(at), hand, None if item is None else _in_hand(self.scene, item)))
         return self
 
     def state(self, at=0.0, **query):
@@ -704,10 +706,10 @@ class Actor(Thing):
             add("body", (0, 13 * math.sin(a * math.tau) * k, 0))
         add("head", ((-58 if under else -40) * k, 0 if under else 9 * math.sin(t * 6) * k, 0))
 
-    def _holding(self, t: float) -> Thing | None:
+    def _holding(self, t: float, hand: str = "right") -> Thing | None:
         out = None
-        for at, item in sorted(self.held, key=lambda x: x[0]):
-            if at <= t + 1e-6:
+        for at, side, item in sorted(self.held, key=lambda x: x[0]):
+            if side == hand and at <= t + 1e-6:
                 out = item
         return out
 
@@ -773,8 +775,9 @@ class Actor(Thing):
         return points[np.argmax(np.linalg.norm(points - grip, axis=1))]
 
     @staticmethod
-    def _hand_bone(by: dict) -> str | None:
-        return next((b for b in ("rightitem", "rightarm", "arms") if b in by), None)
+    def _hand_bone(by: dict, side: str = "right") -> str | None:
+        arms = ("arms",) if side == "right" else ()                             # crossed arms hold one thing
+        return next((b for b in (f"{side}item", f"{side}arm", *arms) if b in by), None)
 
     def quads(self, t: float, tx: Textures) -> Quads:
         m, by, bones, env = self._stand(t)
@@ -787,10 +790,9 @@ class Actor(Thing):
         s = self.swell_ch(t)
         if s > 0 and int(s * s * 14) % 2:
             q = q.with_(over=(1.0, 1.0, 1.0, 0.55))
-        item = self._holding(t)
-        if item is not None:
-            hand = self._hand_bone(by)
-            if hand:
+        for side in ("right", "left"):
+            item, hand = self._holding(t, side), self._hand_bone(by, side)
+            if item is not None and hand:
                 h = by[hand].copy()
                 h[:3, 3] /= 16
                 q = Quads.join([q, self.lit(item.held_quads(m @ h, tx, self.model, hand), t)])
@@ -810,6 +812,7 @@ def _in_hand(scene: Scene, name: str) -> Item | Block:
 
 
 _ITEM_CACHE: dict = {}
+_INWARD = {"rightarm": 0.06, "leftarm": -0.06}          # from the pivot of an arm to the middle of its fist
 
 
 def extrude(image: np.ndarray, tex: int, flag: int = 0) -> Quads:
@@ -875,17 +878,21 @@ class Item(Thing):
 
     def held_quads(self, m: np.ndarray, tx: Textures, model: Model, bone: str) -> Quads:
         px, py, pz = model.pivot[bone] / 16
-        if bone == "rightitem":
+        if bone.endswith("item"):
             hand = np.array([px, py, pz - 0.06])
         else:
-            hand = np.array([px + (0.06 if bone == "rightarm" else 0), py - 0.62, pz - 0.1])
+            hand = np.array([px + _INWARD.get(bone, 0), py - 0.62, pz - 0.1])
         tool = self.name.endswith(("sword", "pickaxe", "axe", "shovel", "hoe", "stick", "rod", "bow", "trident", "mace", "bone"))
         k = 0.85 if tool else 0.5
         # the picture goes from its low left corner (the handle) to its top right one: on edge, handle in the fist, pointing ahead
         a = math.radians(-45 if tool else 0)
         z = np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1.0]])
-        y = np.array([[0, 0, 1.0], [0, 1, 0], [-1, 0, 0]])
-        b = math.radians(-100 if tool else -20)                                # the horizontal tip goes forward and a bit up
+        # a tool is seen on edge from the front, as in the game. A flat thing shows its face, a little to its outer side: on edge it would be a line
+        c = math.radians(90 if tool else 180 + (-25 if bone.startswith("left") else 25))
+        y = np.array([[math.cos(c), 0, math.sin(c)], [0, 1, 0], [-math.sin(c), 0, math.cos(c)]])
+        if not tool:
+            hand = np.array([hand[0], hand[1], pz - 0.31 if bone.endswith("item") else pz - 0.34])     # clear of the arm, that would cut it
+        b = math.radians(-100 if tool else 0)                                # the horizontal tip goes forward and a bit up
         x = np.array([[1, 0, 0], [0, math.cos(b), -math.sin(b)], [0, math.sin(b), math.cos(b)]])
         r = np.eye(4)
         up = np.array([[0, -1.0, 0], [1, 0, 0], [0, 0, 1]])
@@ -996,7 +1003,7 @@ class Block(Thing):
         r = np.eye(4)
         a = math.radians(45)
         r[:3, :3] = np.array([[math.cos(a), 0, math.sin(a)], [0, 1, 0], [-math.sin(a), 0, math.cos(a)]]) * 0.38
-        r[:3, 3] = np.array([px, py - (0 if bone == "rightitem" else 0.62), pz - 0.22]) - r[:3, :3] @ np.array([0.5, 0.5, 0.5])
+        r[:3, 3] = np.array([px, py - (0 if bone.endswith("item") else 0.62), pz - 0.22]) - r[:3, :3] @ np.array([0.5, 0.5, 0.5])
         return self.shape.moved(m @ r)
 
 
