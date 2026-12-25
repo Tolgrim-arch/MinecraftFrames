@@ -22,6 +22,8 @@ La duración se mide en pulsos, no en segundos: `v.scene(beats=8)` y `at=s.beat(
 
 ## Montaje
 
+Punto de partida ya montado al pulso: `python3 -m minecraftframes new <nombre> --type musical`.
+
 - Escenas de 4 u 8 pulsos, y cambios de lugar al empezar un compás.
 - El golpe visual cae **en** el pulso: su `at` es `s.beat(n)`. Lo que tarda en llegar (un salto, una caída) empieza antes.
 - No golpees en cada pulso: marca el 0 y el 2, y guarda lo más grande para el cambio de la canción.
