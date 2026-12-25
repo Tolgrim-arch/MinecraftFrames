@@ -12,7 +12,7 @@ Shorts verticales animados con los bloques, criaturas, objetos y sonidos oficial
 
 ## Escenarios listos para usar
 
-Veinte lugares ya construidos, con su luz, sus sonidos y sus tomas de cámara. Catorce son del mundo del juego y traen habitantes. Se piden en una línea:
+Veintiún lugares ya construidos, con su luz, sus sonidos y sus tomas de cámara. Quince son del mundo del juego y traen habitantes. Se piden en una línea:
 
 ```python
 s = v.scene(4)
@@ -45,6 +45,10 @@ p.view("wide").push(0.3, seconds=4)
 <td align="center"><img src="docs/escenarios/desert.gif" width="200" alt="Desierto"><br><code>desert</code></td>
 </tr>
 </table>
+
+Entre ellos está `quarry`, una mina a cielo abierto con lava, hierro y carbón.
+
+![Mina a cielo abierto](docs/mina_abierta.jpg)
 
 Además hay seis escenarios de diseño propio para explicar, contar noticias y hacer videos musicales. Vienen sin habitantes, para que pongas los tuyos:
 

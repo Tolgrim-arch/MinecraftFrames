@@ -599,3 +599,99 @@ def desert(p: Stage) -> None:
     p.live("rabbit", "rabbit", (-3.0, 1.6), face="east", variant="gold")
     p.stroll("camel", (-1.8, -6.5), (3.8, -4.5), start=0.6, speed=1.2, rest=2.0)
     p.stroll("rabbit", (-4.6, -0.6), (-3.0, 1.6), start=0.3, speed=2.2, rest=1.4)
+
+
+@stage("quarry", "cantera", "mina_a_cielo_abierto", "mina_en_la_superficie", "open_pit", time="day")
+def quarry(p: Stage) -> None:
+    """An open pit mine dug in terraces: a lake of lava at the bottom and a fall of lava on the far wall, big veins of iron and coal in the walls, rails with a cart, a crane, ladders, piles of ore and a miners' camp."""
+    size, cz = 96, -18
+    g = np.arange(size) - size // 2 + 0.5
+    xx, zz = np.meshgrid(g, g, indexing="ij")
+    rough = _noise(size, p.seed + 21, (11, 5), (1.0, 0.5))
+    far = np.maximum(np.abs(xx) / 1.15, np.abs(zz - cz)) + rough * 1.1         # squarish rings, as one digs
+    h = np.zeros((size, size), int)
+    for edge, low in ((17, -2), (14, -4), (11, -6), (8, -8), (5.5, -10)):
+        h[far < edge] = low
+    out = hills(size, p.seed + 22, 6, lambda x, z: np.clip((np.maximum(np.abs(x) / 1.2, np.abs(z - cz)) - 22) / 10, 0, 1) * np.clip((-z - 4) / 10, 0, 1))
+    h = np.where(h < 0, h, np.maximum(out, 0))
+    w = p.land(h, "grass", "dirt", "stone", "plains", height=32, depth=18)
+    s, r = size // 2, p.rng
+    seam = _noise(size, p.seed + 23, (7, 3), (1.0, 0.5))
+    # bare rock in the pit
+    rocks = ("stone", "stone", "stone", "andesite", "cobblestone", "tuff")
+    for i, j in zip(*np.nonzero(far < 18.5), strict=True):
+        x, z = int(i) - s, int(j) - s
+        for y in range(-17, int(h[i, j])):
+            if y >= h[i, j] - 8:
+                k = int((seam[(i + y * 3) % size, (j + y * 5) % size] + 1.5) * 2) % len(rocks)
+                w.set((x, y, z), rocks[k])
+        if h[i, j] == 0:
+            w.set((x, -1, z), "gravel" if r.random() < 0.55 else "coarse_dirt")
+
+    # the faces of the steps: what is seen of each column from its lower neighbours
+    faces = []
+    for i, k in zip(*np.nonzero(far < 18.5), strict=True):
+        low = int(min(h[i - 1, k], h[i + 1, k], h[i, k - 1], h[i, k + 1]))
+        faces += [(int(i) - s, y, int(k) - s) for y in range(low, int(h[i, k]))]
+    faces = np.array(faces)
+    order = r.permutation(len(faces))
+    seeds: list[np.ndarray] = []
+    for n in order:                                                            # veins spread apart, one of iron and one of coal in turn
+        if faces[n][2] < -8 and all(np.abs(faces[n] - q).sum() > 6 for q in seeds):
+            seeds.append(faces[n])
+            ore = "iron_ore" if len(seeds) % 2 else "coal_ore"
+            for c in faces[np.linalg.norm(faces - faces[n], axis=1) < 2.3]:
+                if r.random() < 0.8:
+                    w.set(tuple(int(v) for v in c), ore)
+        if len(seeds) == 34:
+            break
+    # the lake of lava at the bottom, and its fall
+    for i, j in zip(*np.nonzero((np.hypot(xx + 0.5, zz - cz) + rough * 1.6 < 4.2) & (h == -10)), strict=True):
+        w.set((int(i) - s, -11, int(j) - s), "lava").set((int(i) - s, -12, int(j) - s), "lava")
+    w.set((0, -11, cz), "lava").set((1, -11, cz), "lava")
+    lx, floor_ = 4, None
+    for z in range(cz - 14, cz):                                               # it pours from step to step down to the lake
+        y = int(h[lx + s, z + s])
+        if floor_ is not None and y < floor_:
+            w.fill((lx, y, z), (lx, floor_, z), "lava")
+        elif floor_ is not None:
+            w.set((lx, y - 1, z), "lava")
+        floor_ = y
+        if y == -10:
+            break
+    lz = cz - 8
+    # what the miners use: rails on the rim, a cart, a crane, piles
+    for x in range(-22, 23):
+        w.set((x, 0, 1), "golden_rail[facing=east]" if x % 8 == 0 else "rail[facing=east]")
+    w.fill((12, 0, -3), (13, 7, -2), "scaffolding").fill((11, 8, -3), (14, 8, -1), "spruce_slab").fill((6, 9, -2), (13, 9, -2), "spruce_log[axis=x]").fill((6, 5, -2), (6, 8, -2), "chain").set((6, 4, -2), "barrel")
+    for x, z, what, n in ((-9, 3, "raw_iron_block", 3), (-11, 5, "coal_block", 4), (8, 4, "coal_block", 3), (10, 3, "raw_iron_block", 2), (-6, 6, "cobblestone", 3)):
+        for i in range(n * 2):
+            a, c = x + int(r.integers(0, 2)), z + int(r.integers(0, 2))
+            y = 0
+            while w.get((a, y, c)) != "air":
+                y += 1
+            w.set((a, y, c), what)
+    w.set((-4, 0, 3), "chest[facing=south]").set((-3, 0, 3), "crafting_table").set((-5, 0, 3), "furnace[facing=south]").set((4, 0, 3), "barrel").set((4, 1, 3), "lantern")
+    for x in (-14, -5, 5, 14):
+        w.set((x, 0, -1), "spruce_fence").set((x, 1, -1), "lantern")
+    w.fill((-2, -10, -7), (-2, -9, -7), "ladder[facing=north]")
+    trees(p, h, 30, "oak", lambda x, z: max(abs(x) - 22, -z - 40, z - 12) > 0 and h[x + s, z + s] >= 0 and not (z > 0 and abs(x) < 16))
+    p.plants(0.08, "plains", 8)
+    p.blocks |= {"chest": (-4, 0, 3), "furnace": (-5, 0, 3), "lava": (0, -11, cz)}
+    p.spot("rim", (0.5, 0.0))
+    p.spot("camp", (-1.5, 4.5))
+    p.spot("crane", (9.5, -0.5), "northwest")
+    p.spot("bottom", (-3.5, cz + 2.5), "northeast")
+    p.look("wide", (0.5, 12.0, 11.0), (0.5, -7.0, -18), 62)
+    p.look("lava", (-2.5, -3.0, -8.0), (2.0, -10.0, -23), 62)
+    p.look("ores", (3.0, -1.0, -12.0), (-9.0, -6.0, -25), 55)
+    p.look("rim", (-19.0, 4.5, 3.0), (-2.0, -3.0, -14), 62)
+    s_ = p.scene
+    s_.grade.setdefault("exposure", 0.5)                                       # so much bare stone burns the picture
+    s_.light((0.5, -8.0, cz), "#FF7020", power=2.4, radius=11)
+    s_.light((lx + 0.5, -6.0, lz + 2.0), "#FF7020", power=1.6, radius=7)
+    p.live("cart", "minecart", (-9.5, 0.06, 1.5), face="east")
+    p.air("smoke", (0.5, -9.5, cz), 5, spread=(3, 0.3, 3), size=0.7, speed=0.5, colour=(0.25, 0.22, 0.2))
+    p.air("flame", (0.5, -9.8, cz), 4, spread=(2.5, 0.2, 2.5), size=1.0)
+    if p.life:
+        p.hum("liquid.lava", 2.5, 0.35, (0, -10, cz))

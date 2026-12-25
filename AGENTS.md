@@ -100,6 +100,7 @@ p.view("wide").push(0.2, seconds=4)               # p.view("toma"): devuelve la 
 | `end` | isla del End con torres, cristales y el dragón | `won=True`: sin dragón, con portal y huevo |
 | `river` | río con puente, muelle, barca y peces | la toma `under` es bajo el agua |
 | `desert` | desierto con templo, oasis y esqueleto gigante | |
+| `quarry` | mina a cielo abierto en terrazas, con lava, hierro y carbón | `p.block("chest")`, `furnace`, `lava` |
 | `news_studio` | noticiero con mesa, pantalla de gráfico y focos | `p.block("screen")`; sin habitantes |
 | `classroom` | aula con pizarrón, pupitres y ventanas | `p.block("board")`; sin habitantes |
 | `museum` | museo con una pieza en cada pedestal | `p.block("diamond")`, `gold`, `emerald`, `centre`...; sin habitantes |
