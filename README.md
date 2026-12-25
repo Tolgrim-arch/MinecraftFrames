@@ -12,7 +12,7 @@ Shorts verticales animados con los bloques, criaturas, objetos y sonidos oficial
 
 ## Escenarios listos para usar
 
-Catorce lugares ya construidos, con su luz, sus sonidos, sus habitantes y sus tomas de cámara. Se piden en una línea:
+Veinte lugares ya construidos, con su luz, sus sonidos y sus tomas de cámara. Catorce son del mundo del juego y traen habitantes. Se piden en una línea:
 
 ```python
 s = v.scene(4)
@@ -45,6 +45,10 @@ p.view("wide").push(0.3, seconds=4)
 <td align="center"><img src="docs/escenarios/desert.gif" width="200" alt="Desierto"><br><code>desert</code></td>
 </tr>
 </table>
+
+Además hay seis escenarios de diseño propio para explicar, contar noticias y hacer videos musicales. Vienen sin habitantes, para que pongas los tuyos:
+
+![Noticiero, aula, museo, sala de servidores, concierto y azotea de noche](docs/escenarios_nuevos.jpg)
 
 `python3 -m minecraftframes stages village` dice qué sitios, bloques, tomas y habitantes tiene cada uno, y los dibuja. Estos GIF salen de [projects/escenarios/video.py](projects/escenarios/video.py).
 

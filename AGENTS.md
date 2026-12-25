@@ -100,6 +100,12 @@ p.view("wide").push(0.2, seconds=4)               # p.view("toma"): devuelve la 
 | `end` | isla del End con torres, cristales y el dragón | `won=True`: sin dragón, con portal y huevo |
 | `river` | río con puente, muelle, barca y peces | la toma `under` es bajo el agua |
 | `desert` | desierto con templo, oasis y esqueleto gigante | |
+| `news_studio` | noticiero con mesa, pantalla de gráfico y focos | `p.block("screen")`; sin habitantes |
+| `classroom` | aula con pizarrón, pupitres y ventanas | `p.block("board")`; sin habitantes |
+| `museum` | museo con una pieza en cada pedestal | `p.block("diamond")`, `gold`, `emerald`, `centre`...; sin habitantes |
+| `server_room` | sala de servidores con consola y pantallas | `p.block("console")`; sin habitantes |
+| `concert` | escenario de concierto al aire libre, de noche | notas en el aire y pista de colores; sin habitantes |
+| `rooftop` | azotea de noche entre edificios iluminados | sin habitantes |
 
 - `python3 -m minecraftframes stages lab` da los nombres de sitios, bloques, tomas y habitantes, y una foto de cada toma con los sitios marcados. Úsalo antes de escribir la escena.
 - Todos aceptan `life=False` (sin habitantes), `seed=` y, los de afuera, `time="sunset"`. Lo que se cambie después (`s.weather("rain")`, `s.world.set(...)`) funciona igual que en cualquier mundo.
@@ -219,7 +225,7 @@ Con una canción propia basta `Video("x", music="audio/tema.mp3")`: el tempo y e
 | `scene.py` | `Video`, `Scene`, `Camera`, transiciones |
 | `actors.py` | criaturas, jugadores, objetos, bloques sueltos |
 | `templates/` | las plantillas de `new --type`, una por tipo de video |
-| `stages/` | los escenarios listos: `outdoors.py`, `indoors.py`, `depths.py` |
+| `stages/` | los escenarios listos: `outdoors.py`, `indoors.py`, `depths.py`, `studios.py` (para explicar, noticias y música) |
 | `world.py`, `blocks.py`, `furniture.py` | mundos y modelos de los bloques; muebles y otros de forma propia |
 | `mobs.py`, `molang.py`, `dragon.py`, `boats.py` | modelos y animaciones oficiales de las criaturas |
 | `raster.py`, `light.py`, `particles.py` | motor 3D, luz y color, partículas |

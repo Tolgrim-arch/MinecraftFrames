@@ -262,4 +262,4 @@ def tell(name: str) -> str:
     return "\n".join(out)
 
 
-from minecraftframes.stages import depths, indoors, outdoors  # noqa: F401
+from minecraftframes.stages import depths, indoors, outdoors, studios  # noqa: F401
