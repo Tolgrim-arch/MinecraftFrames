@@ -22,9 +22,10 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from minecraftframes import assets, light, overlay, particles, tempo
+from minecraftframes import assets, light, news, overlay, particles, tempo
 from minecraftframes.actors import EASES, Actor, Block, Channel, Item, Picture, Prop, Thing, ease
 from minecraftframes.blocks import Library, linear, sound_of, split, texture_path
+from minecraftframes.music.song import STYLES
 from minecraftframes.originals import blocks as own_blocks
 from minecraftframes.originals.props import PROPS
 from minecraftframes.raster import CUTOUT, NOSHADOW, Engine, Quads, Textures, look_at, project
@@ -579,6 +580,37 @@ class Scene:
     def crosshair(self, at=0.0, until=None, seconds=None) -> overlay.Overlay:
         return self._over(overlay.crosshair(*self._until(at, until, seconds)))
 
+    # ------------------------------------------------------------------ news and technology
+    def headline(self, title: str, at=0.0, until=None, seconds=None, **style) -> overlay.Overlay:
+        """A news card. style: kicker ("NOTICIA"), source, accent, x, y, width, enter."""
+        return self._over(news.headline(title, *self._until(at, until, seconds), **style))
+
+    def versus(self, left: str, right: str, rows: list, at=0.0, until=None, seconds=None, times: list | None = None, **style) -> overlay.Overlay:
+        """Two things side by side. rows: (what, left, right) or (what, left, right, "left"/"right" who wins). times: one second or word for each row; without it, one every `every`."""
+        a, b = self._until(at, until, seconds)
+        return self._over(news.versus(left, right, rows, a, b, times=self._since(a, times), **style))
+
+    def timeline(self, events: list, at=0.0, until=None, seconds=None, times: list | None = None, **style) -> overlay.Overlay:
+        """events: (date, what happened). times: one second or word for each one."""
+        a, b = self._until(at, until, seconds)
+        return self._over(news.timeline(events, a, b, times=self._since(a, times), **style))
+
+    def stat(self, value: float, label: str, at=0.0, until=None, seconds=None, **style) -> overlay.Overlay:
+        """One big figure that counts up."""
+        return self._over(news.stat(value, label, *self._until(at, until, seconds), **style))
+
+    def bars(self, data: list, at=0.0, until=None, seconds=None, times: list | None = None, **style) -> overlay.Overlay:
+        """A bar chart of (name, value)."""
+        a, b = self._until(at, until, seconds)
+        return self._over(news.bars(data, a, b, times=self._since(a, times), **style))
+
+    def source(self, text: str, at=0.0, until=None, seconds=None, **style) -> overlay.Overlay:
+        """A small tag that says where a fact comes from."""
+        return self._over(news.source(text, *self._until(at, until, seconds), **style))
+
+    def _since(self, start: float, times: list | None) -> list | None:
+        return None if times is None else [self.time(t) - start for t in times]
+
     def _steps(self, value, slide: bool = False):
         if callable(value):
             return value
@@ -739,7 +771,7 @@ def _sound_names() -> dict:
 
 
 class Video:
-    """name: of the project. music: a style (engine, arcade, curious, tension), a file, a Song or None. captions: False, or options of `overlay.captions`.
+    """name: of the project. music: a style (`assets music` lists them), a file, a Song or None. captions: False, or options of `overlay.captions`.
     A file needs nothing else: its tempo and its first beat are heard, and the video starts there. bpm: the tempo, when you know it. music_from: the second of the file where the video starts
     (without it, the first beat; with your own bpm, 0). size: 1080x1920 unless you say so. grade: exposure, contrast, saturation, vignette, bloom."""
 
@@ -866,7 +898,7 @@ class Video:
 
 
 HALF = 0.25
-_TEMPO = {"engine": 112.5, "arcade": 128.5714, "curious": 100.0, "tension": 90.0}
+_TEMPO = {name: style.bpm for name, style in STYLES.items()}
 
 
 def _transition(v: Video, kind: str, i: int, t: float, out: np.ndarray, engine: Engine) -> np.ndarray:

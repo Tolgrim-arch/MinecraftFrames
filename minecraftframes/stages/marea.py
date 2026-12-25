@@ -164,7 +164,7 @@ def sea_fortress(p: Stage) -> None:
 def _ring(u: float) -> tuple[float, float, float]:
     """The round of the guardian, before and above the keep."""
     a = u * math.tau + 0.55
-    return 0.5 + 17 * math.cos(a), 17.5 + 2.5 * math.sin(a * 2), -9 + 13 * math.sin(a)
+    return 0.5 + 19 * math.cos(a), 18.5 + 2.5 * math.sin(a * 2), -9 + 13 * math.sin(a)
 
 
 @stage("cove", "cala", "playa_de_marea", "mercado_de_nutrias", time="morning")

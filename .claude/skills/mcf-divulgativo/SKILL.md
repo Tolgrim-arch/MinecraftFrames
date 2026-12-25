@@ -18,6 +18,8 @@ Una sola idea, comprobada, que se entiende **sin sonido** y se recuerda en una f
 
 ## 2. Guion
 
+Empieza por la plantilla de su tipo: `python3 -m minecraftframes new <nombre> --type curiosidad` (o `explicacion`, `noticia`, `polemica`). Esta es la forma general:
+
 | Parte | Segundos | Qué hace |
 | --- | --- | --- |
 | Gancho | 0 a 2 | Lo más raro, dicho y mostrado a la vez. Sin saludo |
@@ -27,6 +29,41 @@ Una sola idea, comprobada, que se entiende **sin sonido** y se recuerda en una f
 
 - Frases de menos de 14 palabras, como se habla. Unas 75 palabras narradas son 30 s.
 - El gancho promete solo lo que el video cumple.
+
+## Gráficos para noticias y tecnología
+
+Tarjetas listas, con diseño propio. Van sobre el mundo, que sigue vivo detrás.
+
+| Método | Para | Cabe |
+| --- | --- | --- |
+| `s.headline(titular, kicker="NOTICIA", source=...)` | el gancho de una noticia | unas 12 palabras |
+| `s.versus(a, b, [(qué, va, vb, "left")])` | comparar dos cosas; el cuarto dato marca quién gana | 4 filas de valores cortos |
+| `s.timeline([(fecha, qué)])` | cómo se llegó hasta aquí | 4 o 5 hitos |
+| `s.stat(cifra, frase, suffix="+")` | una sola cifra que sube; `group=False` si es un año | |
+| `s.bars([(nombre, valor)], unit=" M", highlight=nombre)` | varias cantidades | 6 barras |
+| `s.source("Medio, fecha")` | de dónde sale el dato, abajo | una línea o dos |
+
+- `times=[...]` hace que cada fila salga con una palabra de la narración: `times=["java", "bedrock"]`. Sin él, sale una cada `every` segundos.
+- Una tarjeta por escena y poco texto: la letra se encoge sola hasta el mínimo legible, y después da error diciendo qué acortar.
+- `check` avisa si una tarjeta tapa otro texto o si su última fila sale cuando ya no da tiempo a leerla.
+- El ganador lo decides tú con el dato comprobado; no se deduce del número. Las barras empiezan siempre en cero.
+- Opinión o rumor: cámbialo en la etiqueta (`kicker="RUMOR"`, `"OPINIÓN"`). No imites el diseño ni el logotipo de un medio real.
+
+```python
+"""Ejemplo de tarjetas con datos de aritmética, que no necesitan fuente."""
+
+from minecraftframes import Video, World
+
+v = Video("ejemplo-tarjetas", music="curious")
+s = v.scene(4)
+s.stage("village")
+s.headline("Duplicar tres veces multiplica por ocho", kicker="CURIOSIDAD")
+
+s = v.scene(4)
+s.stage("village")
+s.bars([("Al empezar", 1), ("Una vez", 2), ("Dos veces", 4), ("Tres veces", 8)], highlight="Tres veces", title="Bloques")
+s.source("Aritmética")
+```
 
 ## 3. Convertir la idea en imagen
 

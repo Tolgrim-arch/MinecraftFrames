@@ -92,9 +92,9 @@ def _music_file(v: Video) -> Path:
 def _parts(bars: int) -> list:
     """A song that grows: it begins with the groove, adds the melody, breathes past the middle and ends full."""
     if bars < 4:
-        return [(0, "kick snare hat bass arp pad")]
+        return [(0, "kick snare hat bass arp pad stab")]
     a, b, c = max(1, round(bars * 0.2)), round(bars * 0.55), round(bars * 0.7)
-    rows = [(0, "kick hat bass pad arp"), (a, "kick snare hat bass arp pad lead"), (b, "bass pad arp bell"), (c, "kick snare hat shaker bass arp pad lead bell")]
+    rows = [(0, "kick hat bass pad arp"), (a, "kick snare hat bass arp pad lead stab"), (b, "bass pad arp bell"), (c, "kick snare hat shaker bass arp pad lead bell stab answer")]
     return [r for i, r in enumerate(rows) if i == 0 or r[0] > rows[i - 1][0]]
 
 
@@ -103,6 +103,19 @@ def audio(v: Video, out: Path) -> dict:
     voice = [(s.start + s.voice[0], s.voice[1]) for s in v.scenes if s.voice]
     tracks = sound.mix(v.duration, cues, voice, song(v), music_level=v.music_level)
     return {**sound.master(tracks, out), "cues": len(cues), "voice": bool(voice)}
+
+
+def preview(style: str, seconds: float, out: Path) -> float:
+    """A style of music on its own, as an mp3, arranged as in a video of that length: to choose it by ear. Returns its seconds."""
+    v = Video("preview", music=style)
+    v.scene(beats=4 * max(1, round(seconds * v.bpm / 240)))
+    wav = out.with_suffix(".wav")
+    sound.master({"music": song(v)}, wav)
+    r = subprocess.run([ffmpeg(), "-y", "-v", "error", "-i", str(wav), "-b:a", "160k", str(out)], check=False, capture_output=True, text=True)
+    wav.unlink()
+    if r.returncode:
+        raise RuntimeError(f"ffmpeg could not write {out}: {r.stderr.strip()}")
+    return v.duration
 
 
 # ----------------------------------------------------------------------------- picture
@@ -309,6 +322,9 @@ def check(v: Video) -> list[Problem]:
                 _music_file(v)
             except RuntimeError as e:
                 out.append(Problem("error", "video", str(e)))
+    code = v.folder / "video.py" if v.folder else None
+    if code and code.is_file() and re.search(r"(?m)^EJEMPLO\s*=\s*True", code.read_text(encoding="utf-8")):
+        out.append(Problem("warning", "video", "it still has the example texts of its template: write yours and delete the line EJEMPLO = True"))
     if v.heard and not v.heard.sure:
         out.append(Problem("warning", "video", f"the tempo of {v.music} is not clear, {v.bpm:g} bpm is a guess: ask the person and write Video(..., bpm=...)"))
     for i, s in enumerate(v.scenes, 1):
@@ -333,11 +349,14 @@ def check(v: Video) -> list[Problem]:
                 add("warning", f"unseen{n}", 0, f"{_who(x)} is never inside the picture")
         for t in (float(a) for a in times):
             _overlays(s, t, add)
+            _covers(s, t, add)
         for o in s.overlays:
             if o.start >= s.seconds:
                 add("error", f"late{id(o)}", s.seconds, f"{o.name} begins at {o.start:.2f} s of the scene, which lasts {s.seconds:.2f}")
             elif o.end <= o.start:
                 add("error", f"never{id(o)}", o.start, f"{o.name} is never seen: it begins at {o.start:.2f} s and ends at {o.end:.2f}")
+            elif (last := max(o.rows, default=o.start)) >= min(o.end, s.seconds) - 0.3:
+                add("warning", f"row{id(o)}", last, f"{o.name}: its last row appears at {last:.2f} s of the scene and there is no time to read it (it ends at {min(o.end, s.seconds):.2f}): lower `every` or lengthen the scene")
         for n, x in enumerate(s.things):
             if getattr(x, "extra", False):                                     # the inhabitants of a stage come and go for ever
                 continue
@@ -396,6 +415,18 @@ def _buried(s: Scene, x: Thing, t: float, add) -> None:
     p = x.pos(t) + (0, min(0.6, x.height * 0.5) * x.size(t), 0)
     if s.world.hides(p, t) and not s.world._free(p, t):
         add("error", f"buried{id(x)}", t, f"{_who(x)} is inside {s.world.get(x.pos(t) + (0, 0.5, 0), t)}: change its place, or give (x, z) so that it stands on the ground")
+
+
+def _covers(s: Scene, t: float, add) -> None:
+    """A card of news over another text: one of them is not read."""
+    on = [o for o in [*s.overlays, *s.subtitles()] if o.start <= t < o.end and o.box]
+    for i, a in enumerate(on):
+        for b in on[i + 1 :]:
+            if not (a.solid or b.solid):
+                continue
+            p, q = a.box(t - a.start), b.box(t - b.start)
+            if min(p[2], q[2]) - max(p[0], q[0]) > 8 and min(p[3], q[3]) - max(p[1], q[1]) > 8:
+                add("warning", f"over{id(a)}{id(b)}", t, f"{a.name} and {b.name} are one over the other: change the y of one, or its `at` and `until`")
 
 
 def _overlays(s: Scene, t: float, add) -> None:

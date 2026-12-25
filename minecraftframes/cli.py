@@ -50,7 +50,7 @@ def _span(text: str) -> tuple[float, float]:
     return out
 
 
-KINDS = ("blocks", "mobs", "items", "sounds", "particles", "music", "worlds", "synths", "stages")
+KINDS = ("blocks", "mobs", "items", "sounds", "particles", "music", "worlds", "synths", "stages", "templates")
 
 
 def _kind(text: str) -> str:
@@ -90,12 +90,17 @@ def _parser() -> argparse.ArgumentParser:
     cmd("doctor", "what is ready and what is missing", False)
     c = cmd("new", "create a project that already works", False)
     c.add_argument("project")
+    c.add_argument("--type", "--tipo", dest="type", help="a whole short of one kind to start from: curiosidad, explicacion, noticia, polemica or musical")
     c = cmd("api", "what can be written in video.py: all of it, or the options of some, such as `api walk text camera.shot`", False)
     c.add_argument("names", nargs="*")
     c = cmd("tempo", "the beats per minute of a song and the second of its first beat", False)
     c.add_argument("file")
     c.add_argument("--bpm", type=float, help="if you know it: only the first beat is looked for")
-    c = cmd("assets", "find names: blocks, mobs, items, sounds, particles, music, worlds", False)
+    c = cmd("music", "hear the styles of composed music without making a video: an mp3 of each one, or of those you name", False)
+    c.add_argument("styles", nargs="*")
+    c.add_argument("--seconds", type=float, default=16.0)
+    c.add_argument("--out", default="build/music", help="folder")
+    c = cmd("assets", "find names: blocks, mobs, items, sounds, particles, music, worlds, templates", False)
     c.add_argument("what", type=_kind, choices=("install", *KINDS))
     c.add_argument("word", nargs="*", help="only those that contain every word")
     c = cmd("look", "a picture of mobs, blocks or items, to choose them by eye. Options after a colon: horse:white,markings=whitedots,armor=gold", False)
@@ -216,8 +221,11 @@ def _new(a) -> None:
     f = _home() / "projects" / name / "video.py"
     if f.exists():
         raise RuntimeError(f"{f} already exists")
+    from minecraftframes import templates
+
+    text = templates.source(a.type, name) if a.type else START.format(name=name, title=name.replace("-", " "))
     (f.parent / "audio").mkdir(parents=True, exist_ok=True)
-    f.write_text(START.format(name=name, title=name.replace("-", " ")), encoding="utf-8")
+    f.write_text(text, encoding="utf-8")
     print(f"{f}\nNext: edit it, then `python -m minecraftframes check {name}`, `python -m minecraftframes sheet {name}`, and look at the picture")
 
 
@@ -226,6 +234,11 @@ def _assets(a) -> None:
 
     if a.what == "install":
         print(assets.install())
+        return
+    if a.what == "templates":
+        from minecraftframes.templates import TEMPLATES
+
+        print("\n".join(f"{k}: {about}" for k, about in TEMPLATES.items()) + "\nTo start from one: python -m minecraftframes new my-video --type " + next(iter(TEMPLATES)))
         return
     if a.what == "stages":
         from minecraftframes.stages import STAGES
@@ -274,7 +287,7 @@ def _assets(a) -> None:
     else:
         from minecraftframes.music.song import STYLES
 
-        print("\n".join(f"{k}: {s.use}" for k, s in STYLES.items()))
+        print("\n".join(f"{k} ({s.bpm:.4g} bpm): {s.use}" for k, s in STYLES.items() if all(w.lower() in f"{k} {s.use}" for w in a.word)))
         return
     hits = sorted(n for n in names if all(w.lower() in n for w in a.word))
     if not hits and a.word:
@@ -385,6 +398,21 @@ def _tempo(a) -> None:
     print(f'in video.py: v = Video("name", music="audio/{f.name}")' + (f"  # or bpm={t.other:g}" if t.sure else "  # better with bpm=..."))
 
 
+def _music(a) -> None:
+    from minecraftframes import assets, render
+    from minecraftframes.music.song import STYLES
+
+    for name in a.styles:
+        if name not in STYLES:
+            raise RuntimeError(assets.suggest(name, list(STYLES), "style of music"))
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    for name in a.styles or STYLES:
+        f = out / f"{name}.mp3"
+        seconds = render.preview(name, a.seconds, f)
+        print(f"{f}  {seconds:.1f} s, {STYLES[name].bpm:.4g} bpm: {STYLES[name].use}")
+
+
 def _skills(a) -> int:
     """Codex and Antigravity read .agents/skills, and Claude Code .claude/skills: they are copies, because a link breaks in Windows."""
     src, dst = ROOT / ".agents" / "skills", ROOT / ".claude" / "skills"
@@ -428,7 +456,7 @@ def _run(a) -> int:
 
         print(reference.tell(a.names))
         return 0
-    simple = {"tempo": _tempo, "skills": _skills, "setup": _setup, "doctor": _doctor, "new": _new, "assets": _assets, "look": _look, "stages": _stages, "bones": _bones}
+    simple = {"music": _music, "tempo": _tempo, "skills": _skills, "setup": _setup, "doctor": _doctor, "new": _new, "assets": _assets, "look": _look, "stages": _stages, "bones": _bones}
     if a.command in simple:
         return int(simple[a.command](a) or 0)
     from minecraftframes import render

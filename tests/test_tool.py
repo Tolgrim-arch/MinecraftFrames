@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from minecraftframes import Video, World, assets, cli, font, molang, overlay, render, sound, stages, tempo
+from minecraftframes.music.song import LAYERS, MODES, STYLES
 from minecraftframes.raster import Engine
 from minecraftframes.tools import ROOT
 
@@ -37,7 +38,7 @@ def test_words_are_times():
         s.time("vaca")
 
 
-@pytest.mark.parametrize("style", ["engine", "arcade", "curious", "tension"])
+@pytest.mark.parametrize("style", sorted(STYLES))
 def test_bars_are_whole_frames(style):
     v = Video("t", music=style)
     for _ in range(3):
@@ -438,11 +439,11 @@ def test_a_mistake_is_told_with_its_line(tmp_path, capsys, line, hint):
 
 def test_check_finds_what_is_never_seen():
     v, s = scene(2)
-    v.music = "epic"
+    v.music = "polka"
     s.text("nunca", at=1, until=0.5)
     s.camera.shot(s.mob("pig", (0, 0)).attack(at=5), "full")
     found = " ".join(str(p) for p in render.check(v))
-    for text in ("no music 'epic'", "never seen", "attack begins at 5.00"):
+    for text in ("no music 'polka'", "never seen", "attack begins at 5.00"):
         assert text in found
 
 
@@ -495,7 +496,7 @@ def test_a_python_without_the_dependencies_is_told_what_to_do(monkeypatch, tmp_p
 
 
 # ---------------------------------------------------------------------- tempo
-@pytest.mark.parametrize("style", ["engine", "arcade", "curious", "tension"])
+@pytest.mark.parametrize("style", sorted(STYLES))
 def test_the_composed_music_beats_where_the_video_does(style):
     v = Video("t", music=style)
     v.scene(beats=32)
@@ -579,3 +580,91 @@ def test_picture_is_the_same_with_any_number_of_threads(engine):
     finally:
         numba.set_num_threads(n)
     assert np.array_equal(one, many)
+
+
+# ---------------------------------------------------------------------- news and technology
+NEWS = {
+    "headline": lambda s: s.headline("La consola nueva llega sin lector de discos", source="Ejemplo, 24 dic 2026"),
+    "versus": lambda s: s.versus("Java", "Bedrock", [("Mods", "Miles", "Complementos", "left"), ("Año", 2009, 2011)], title="¿Cuál?"),
+    "timeline": lambda s: s.timeline([("2009", "Primera prueba"), ("2011", "Sale completo")], title="Historia"),
+    "stat": lambda s: s.stat(3500000, "jugadores a la vez", suffix="+"),
+    "bars": lambda s: s.bars([("A", 92.5), ("B", 61), ("Nada", 0)], unit=" M", highlight="A"),
+    "source": lambda s: s.source("Ejemplo, 24 dic 2026"),
+}
+
+
+@pytest.mark.parametrize("kind", NEWS)
+def test_news_graphics_stay_where_they_are_seen(kind):
+    _, s = scene()
+    o = NEWS[kind](s)
+    for t in (0.0, 0.2, 1.0, 3.9):
+        picture = np.zeros((1920, 1080, 3), np.uint8)
+        o.draw(overlay.Canvas(picture), t, 4 - t)
+    rows, cols = np.nonzero(picture.any(axis=2))
+    left, top, right, low = overlay.SAFE
+    assert left <= cols.min() and cols.max() < right + 5 and top <= rows.min() and rows.max() < low + 5
+    a, b, c, d = o.box(1)
+    assert a - 2 <= cols.min() and cols.max() <= c + 2 and b - 2 <= rows.min() and rows.max() <= d + 2
+    small = np.zeros((640, 360, 3), np.uint8)                                  # a draft has the same card, smaller
+    o.draw(overlay.Canvas(small), 3.9, 0.1 + 1)
+    assert small.any()
+
+
+def test_numbers_are_written_in_spanish():
+    from minecraftframes.news import number
+
+    assert [number(2009), number(12500), number(3500000.5, 1), number(92.5, 1), number(2500000, group=False)] == ["2009", "12.500", "3.500.000,5", "92,5", "2500000"]
+
+
+@pytest.mark.parametrize(("call", "hint"), [
+    (lambda s: s.headline("palabra " * 90), "shorten the title"), (lambda s: s.versus("a", "b", [("x", "Supercalifragilisticoespialidoso", "1")]), "Supercali"),
+    (lambda s: s.versus("a", "b", [("x", 1)]), "what, left, right"), (lambda s: s.timeline([("2009", "algo " * 40)] * 3), "keep 4 or 5"),
+    (lambda s: s.bars([("a", 1)], highlight="b"), "none of the bars"), (lambda s: s.bars([("a", -1)]), "zero or more"),
+    (lambda s: s.timeline([("1", "a"), ("2", "b")], times=[1]), "one for each"),
+])
+def test_news_graphics_say_what_to_change(call, hint):
+    with pytest.raises(ValueError, match=hint):
+        call(scene()[1])
+
+
+def test_check_sees_late_rows_and_covered_text():
+    v, s = scene(2)
+    s.timeline([("1", "a"), ("2", "b"), ("3", "c")], every=1.0)
+    s.text("encima", y=0.4)
+    found = " ".join(str(p) for p in render.check(v))
+    assert "last row appears" in found and "one over the other" in found
+
+
+def test_the_rows_of_a_card_follow_the_narration():
+    v = Video("t")
+    s = v.scene(say="Primero salió la prueba y después el juego completo.")
+    o = s.timeline([("2009", "Prueba"), ("2011", "Juego")], at="salió", times=["prueba", "juego"])
+    assert o.rows == pytest.approx([s.time("prueba"), s.time("juego")])
+
+
+@pytest.mark.parametrize("name", sorted(STYLES))
+def test_a_style_of_music_is_well_written(name):
+    st = STYLES[name]
+    for pattern in (st.kick, st.snare, st.hat, st.bass):
+        assert len(pattern) == 16
+    assert not st.stab or len(st.stab) == 16
+    assert len(st.arp) == 16
+    assert st.mode in MODES and st.bpm and st.use
+    for tune in (st.lead, st.answer):
+        assert all(0 <= b < st.phrase * 4 for b, _, _ in tune)
+
+
+def test_there_is_music_for_every_kind_of_video():
+    assert set(STYLES) >= {"engine", "arcade", "curious", "tension", "news", "chill", "dance", "funk", "epic", "sunny", "mystery"}
+    assert set(LAYERS) >= {"stab", "answer"}
+    used = {name for _, row in render._parts(16) for name in row.split()}
+    assert {"stab", "answer"} <= used                      # a style that has them must be heard
+
+
+def test_music_can_be_heard_without_a_video(tmp_path, capsys):
+    assert cli.main(["music", "news", "funk", "--seconds", "6", "--out", str(tmp_path)]) == 0
+    for name in ("news", "funk"):
+        x = sound.read_audio(tmp_path / f"{name}.mp3")
+        assert 5 < len(x) / sound.SR < 9 and np.abs(x).max() > 0.2
+    assert cli.main(["music", "epik", "--out", str(tmp_path)]) == 1
+    assert "epic" in capsys.readouterr().err

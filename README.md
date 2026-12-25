@@ -93,6 +93,8 @@ s.text("§cNo mires atrás", y=0.2)
 
 La guía completa está en [AGENTS.md](AGENTS.md). Claude Code, Antigravity y Codex la leen solos: basta con pedirles el video. Además traen ocho skills en [.agents/skills](.agents/skills) para crear, sincronizar con música, narrar, entregar y mejorar la herramienta. Para empezar por una, escribe `/mcf-crear-video` (en Codex, `$mcf-crear-video`).
 
+Para no partir de cero, hay una plantilla por tipo de video (curiosidad, explicación, noticia, polémica y musical), con su gancho, ritmo y cierre: `python3 -m minecraftframes new mi-noticia --type noticia`.
+
 En Windows, usa `python` en lugar de `python3`.
 
 ## Límites
