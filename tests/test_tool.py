@@ -8,7 +8,7 @@ import pytest
 
 from minecraftframes import Video, World, assets, cli, font, molang, overlay, render, sound, stages, tempo
 from minecraftframes.music.song import LAYERS, MODES, STYLES
-from minecraftframes.raster import Engine
+from minecraftframes.raster import Engine, Textures
 from minecraftframes.tools import ROOT
 
 pytestmark = pytest.mark.skipif(not assets.installed(), reason="run `python -m minecraftframes setup`")
@@ -824,6 +824,19 @@ def test_the_elytra_is_behind_and_opens_to_glide():
     assert np.ptp(q[-len(wings) :][..., 0]) > folded * 1.6
     assert np.ptp(q[..., 1]) < 1.0 < np.ptp(q[..., 2])                        # it lies along the way it flies
     assert abs(a.centre(2.5)[1] - 3) < 1e-6
+
+
+def test_open_wings_meet_over_the_back():
+    from minecraftframes import armor
+
+    seen = armor.assets.image("textures/models/armor/elytra")[..., 3] > 0
+    for k in (0.5, 1.0):
+        q = armor.elytra(Textures(), np.eye(4), np.eye(4), *armor.wings(k))
+        u = (np.arange(20) + 0.5) / 20
+        w = np.array([[(1 - a) * (1 - b), a * (1 - b), a * b, (1 - a) * b] for a in u for b in u])
+        xy, at = np.einsum("sk,qkc->qsc", w, q.uv).astype(int), np.einsum("sk,qkc->qsc", w, q.p) * 16
+        x = at[seen[xy[..., 1], xy[..., 0]]][:, 0]
+        assert -x[x < 0].max() + x[x > 0].min() < 1.5                        # no body shows between the two
 
 
 @pytest.mark.parametrize(("call", "hint"), [
