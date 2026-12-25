@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from minecraftframes import Video, World, assets, cli, font, molang, overlay, render, sound, stages, tempo
+from minecraftframes.music.song import LAYERS, MODES, STYLES
 from minecraftframes.raster import Engine
 from minecraftframes.tools import ROOT
 
@@ -37,7 +38,7 @@ def test_words_are_times():
         s.time("vaca")
 
 
-@pytest.mark.parametrize("style", ["engine", "arcade", "curious", "tension"])
+@pytest.mark.parametrize("style", sorted(STYLES))
 def test_bars_are_whole_frames(style):
     v = Video("t", music=style)
     for _ in range(3):
@@ -438,11 +439,11 @@ def test_a_mistake_is_told_with_its_line(tmp_path, capsys, line, hint):
 
 def test_check_finds_what_is_never_seen():
     v, s = scene(2)
-    v.music = "epic"
+    v.music = "polka"
     s.text("nunca", at=1, until=0.5)
     s.camera.shot(s.mob("pig", (0, 0)).attack(at=5), "full")
     found = " ".join(str(p) for p in render.check(v))
-    for text in ("no music 'epic'", "never seen", "attack begins at 5.00"):
+    for text in ("no music 'polka'", "never seen", "attack begins at 5.00"):
         assert text in found
 
 
@@ -495,7 +496,7 @@ def test_a_python_without_the_dependencies_is_told_what_to_do(monkeypatch, tmp_p
 
 
 # ---------------------------------------------------------------------- tempo
-@pytest.mark.parametrize("style", ["engine", "arcade", "curious", "tension"])
+@pytest.mark.parametrize("style", sorted(STYLES))
 def test_the_composed_music_beats_where_the_video_does(style):
     v = Video("t", music=style)
     v.scene(beats=32)
@@ -561,3 +562,31 @@ def test_a_song_that_is_not_there_is_told(tmp_path, capsys):
     (tmp_path / "video.py").write_text("from minecraftframes import Video\nv = Video('t', music='audio/nada.mp3')\nv.scene(beats=4)\n")
     assert cli.main(["check", str(tmp_path)]) == 1
     assert "no music 'audio/nada.mp3'" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("name", sorted(STYLES))
+def test_a_style_of_music_is_well_written(name):
+    st = STYLES[name]
+    for pattern in (st.kick, st.snare, st.hat, st.bass):
+        assert len(pattern) == 16
+    assert not st.stab or len(st.stab) == 16
+    assert len(st.arp) == 16
+    assert st.mode in MODES and st.bpm and st.use
+    for tune in (st.lead, st.answer):
+        assert all(0 <= b < st.phrase * 4 for b, _, _ in tune)
+
+
+def test_there_is_music_for_every_kind_of_video():
+    assert set(STYLES) >= {"engine", "arcade", "curious", "tension", "news", "chill", "dance", "funk", "epic", "sunny", "mystery"}
+    assert set(LAYERS) >= {"stab", "answer"}
+    used = {name for _, row in render._parts(16) for name in row.split()}
+    assert {"stab", "answer"} <= used                      # a style that has them must be heard
+
+
+def test_music_can_be_heard_without_a_video(tmp_path, capsys):
+    assert cli.main(["music", "news", "funk", "--seconds", "6", "--out", str(tmp_path)]) == 0
+    for name in ("news", "funk"):
+        x = sound.read_audio(tmp_path / f"{name}.mp3")
+        assert 5 < len(x) / sound.SR < 9 and np.abs(x).max() > 0.2
+    assert cli.main(["music", "epik", "--out", str(tmp_path)]) == 1
+    assert "epic" in capsys.readouterr().err

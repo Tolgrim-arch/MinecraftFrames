@@ -95,6 +95,10 @@ def _parser() -> argparse.ArgumentParser:
     c = cmd("tempo", "the beats per minute of a song and the second of its first beat", False)
     c.add_argument("file")
     c.add_argument("--bpm", type=float, help="if you know it: only the first beat is looked for")
+    c = cmd("music", "hear the styles of composed music without making a video: an mp3 of each one, or of those you name", False)
+    c.add_argument("styles", nargs="*")
+    c.add_argument("--seconds", type=float, default=16.0)
+    c.add_argument("--out", default="build/music", help="folder")
     c = cmd("assets", "find names: blocks, mobs, items, sounds, particles, music, worlds", False)
     c.add_argument("what", type=_kind, choices=("install", *KINDS))
     c.add_argument("word", nargs="*", help="only those that contain every word")
@@ -274,7 +278,7 @@ def _assets(a) -> None:
     else:
         from minecraftframes.music.song import STYLES
 
-        print("\n".join(f"{k}: {s.use}" for k, s in STYLES.items()))
+        print("\n".join(f"{k} ({s.bpm:.4g} bpm): {s.use}" for k, s in STYLES.items() if all(w.lower() in f"{k} {s.use}" for w in a.word)))
         return
     hits = sorted(n for n in names if all(w.lower() in n for w in a.word))
     if not hits and a.word:
@@ -385,6 +389,21 @@ def _tempo(a) -> None:
     print(f'in video.py: v = Video("name", music="audio/{f.name}")' + (f"  # or bpm={t.other:g}" if t.sure else "  # better with bpm=..."))
 
 
+def _music(a) -> None:
+    from minecraftframes import assets, render
+    from minecraftframes.music.song import STYLES
+
+    for name in a.styles:
+        if name not in STYLES:
+            raise RuntimeError(assets.suggest(name, list(STYLES), "style of music"))
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    for name in a.styles or STYLES:
+        f = out / f"{name}.mp3"
+        seconds = render.preview(name, a.seconds, f)
+        print(f"{f}  {seconds:.1f} s, {STYLES[name].bpm:.4g} bpm: {STYLES[name].use}")
+
+
 def _skills(a) -> int:
     """Codex and Antigravity read .agents/skills, and Claude Code .claude/skills: they are copies, because a link breaks in Windows."""
     src, dst = ROOT / ".agents" / "skills", ROOT / ".claude" / "skills"
@@ -428,7 +447,7 @@ def _run(a) -> int:
 
         print(reference.tell(a.names))
         return 0
-    simple = {"tempo": _tempo, "skills": _skills, "setup": _setup, "doctor": _doctor, "new": _new, "assets": _assets, "look": _look, "stages": _stages, "bones": _bones}
+    simple = {"music": _music, "tempo": _tempo, "skills": _skills, "setup": _setup, "doctor": _doctor, "new": _new, "assets": _assets, "look": _look, "stages": _stages, "bones": _bones}
     if a.command in simple:
         return int(simple[a.command](a) or 0)
     from minecraftframes import render

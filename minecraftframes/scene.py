@@ -25,6 +25,7 @@ import numpy as np
 from minecraftframes import assets, light, overlay, particles, tempo
 from minecraftframes.actors import EASES, Actor, Block, Channel, Item, Picture, Prop, Thing, ease
 from minecraftframes.blocks import Library, linear, sound_of, split, texture_path
+from minecraftframes.music.song import STYLES
 from minecraftframes.originals import blocks as own_blocks
 from minecraftframes.originals.props import PROPS
 from minecraftframes.raster import CUTOUT, NOSHADOW, Engine, Quads, Textures, look_at, project
@@ -739,7 +740,7 @@ def _sound_names() -> dict:
 
 
 class Video:
-    """name: of the project. music: a style (engine, arcade, curious, tension), a file, a Song or None. captions: False, or options of `overlay.captions`.
+    """name: of the project. music: a style (`assets music` lists them), a file, a Song or None. captions: False, or options of `overlay.captions`.
     A file needs nothing else: its tempo and its first beat are heard, and the video starts there. bpm: the tempo, when you know it. music_from: the second of the file where the video starts
     (without it, the first beat; with your own bpm, 0). size: 1080x1920 unless you say so. grade: exposure, contrast, saturation, vignette, bloom."""
 
@@ -866,7 +867,7 @@ class Video:
 
 
 HALF = 0.25
-_TEMPO = {"engine": 112.5, "arcade": 128.5714, "curious": 100.0, "tension": 90.0}
+_TEMPO = {name: style.bpm for name, style in STYLES.items()}
 
 
 def _transition(v: Video, kind: str, i: int, t: float, out: np.ndarray, engine: Engine) -> np.ndarray:

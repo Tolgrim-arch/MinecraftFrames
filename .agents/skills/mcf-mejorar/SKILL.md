@@ -30,6 +30,7 @@ No quites funciones, escenarios ni el estilo visual sin que lo pidan.
 | Criatura propia | Una función en `originals/creatures.py` y una línea en `CREATURES` |
 | Bloque u objeto propio | `originals/blocks.py`, `originals/props.py` |
 | Comando | `cmd(...)` en `_parser` y su función en `cli.py` |
+| Estilo de música | Una entrada en `STYLES` de `music/song.py`, con su `bpm` y `root`, y su fila en `mcf-musical`. Las pruebas revisan sus patrones y su tempo solas |
 | Aviso de `check` | `check` en `render.py`. Los tres proyectos del repositorio no deben ganar avisos falsos |
 
 ## Cambiar las skills
