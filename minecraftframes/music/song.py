@@ -44,17 +44,47 @@ class Style:
     phrase: int = 2                      # bars of `lead` and of `answer` before they repeat: 4 gives a real melody
     tune: str = "chord"                  # degrees of both: over the "chord" of each bar, or over the "key", as a singer thinks
     lead_double: str = ""                # another voice that plays the lead with it, an octave lower
+    bpm: float = 100.0                   # a video rounds it so that a bar lasts whole frames
+    root: float = 110.0                  # frequency of the tonic: the key of the style
 
 
 STYLES = {
     "engine": Style("machines, how it works inside: dry and hypnotic, with a bass that walks", "minor", (0, 0, 5, 6), "x...x...x...x...", "....x.......x..o", "..x...x...x...Ox",
-                    "0..0..7.0..0.375", (0, 2, 4, 7, 4, 2, 4, 9, 0, 2, 4, 7, 9, 7, 4, 2), "pulse", ((0, 7, 0.5), (0.75, 9, 0.5), (1.5, 7, 0.5), (2.5, 4, 1), (4, 5, 0.5), (4.75, 7, 0.5), (5.5, 9, 0.5), (6.5, 11, 1)), True, ("pad", "bass_pluck", "pluck", "chip", "bell"), True),
+                    "0..0..7.0..0.375", (0, 2, 4, 7, 4, 2, 4, 9, 0, 2, 4, 7, 9, 7, 4, 2), "pulse", ((0, 7, 0.5), (0.75, 9, 0.5), (1.5, 7, 0.5), (2.5, 4, 1), (4, 5, 0.5), (4.75, 7, 0.5), (5.5, 9, 0.5), (6.5, 11, 1)), True, ("pad", "bass_pluck", "pluck", "chip", "bell"), True, bpm=112.5),
     "arcade": Style("videogames, repositories, a list of wins: bright and quick", "major", (0, 4, 5, 3), "x..x..x.x..x..x.", "....x.......x...", "x.x.x.x.x.x.x.xx",
-                    "0.0.7.0.0.0.7.4.", (0, 4, 7, 4, 2, 4, 7, 9, 0, 4, 7, 4, 9, 7, 4, 2), "square", ((0, 9, 0.5), (0.5, 8, 0.5), (1, 9, 0.75), (2, 11, 0.5), (2.5, 9, 1), (4, 7, 0.5), (4.5, 8, 0.5), (5, 9, 0.75), (6, 7, 1.5)), False, ("chip_soft", "bass_pluck", "chip", "marimba", "bell")),
+                    "0.0.7.0.0.0.7.4.", (0, 4, 7, 4, 2, 4, 7, 9, 0, 4, 7, 4, 9, 7, 4, 2), "square", ((0, 9, 0.5), (0.5, 8, 0.5), (1, 9, 0.75), (2, 11, 0.5), (2.5, 9, 1), (4, 7, 0.5), (4.5, 8, 0.5), (5, 9, 0.75), (6, 7, 1.5)), False, ("chip_soft", "bass_pluck", "chip", "marimba", "bell"), bpm=128.5714),
     "curious": Style("the body, nature, a small mystery: round, light, with air", "dorian", (0, 3, 0, 6), "x.....x...x.....", "....o.......o...", "..x...x...x...x.",
-                     "0.....0...4.....", (0, -9, 4, -9, 7, -9, 4, 2, -9, 4, -9, 9, -9, 7, 4, -9), "triangle", ((0.5, 7, 0.5), (1.5, 9, 0.5), (2, 7, 1), (4.5, 4, 0.5), (5.5, 5, 0.5), (6, 4, 1.5)), False, ("pad", "bass", "marimba", "whistle", "bell"), True, 0.12),
+                     "0.....0...4.....", (0, -9, 4, -9, 7, -9, 4, 2, -9, 4, -9, 9, -9, 7, 4, -9), "triangle", ((0.5, 7, 0.5), (1.5, 9, 0.5), (2, 7, 1), (4.5, 4, 0.5), (5.5, 5, 0.5), (6, 4, 1.5)), False, ("pad", "bass", "marimba", "whistle", "bell"), True, 0.12, bpm=100.0),
     "tension": Style("a dispute, a risk, a countdown: low, few notes, it pushes", "phrygian", (0, 0, 1, 0), "x.......x.x.....", "........x.......", "x.xxx.xxx.xxx.xx",
-                     "0.0.0.0.0.0.1.0.", (0, 7, -9, 0, 7, -9, 0, 8, 0, 7, -9, 0, 7, -9, 1, 0), "saw", ((0, 7, 1.5), (2, 8, 1), (4, 7, 1.5), (6, 5, 1.5)), False, ("strings", "bass", "pluck", "epiano", "bell")),
+                     "0.0.0.0.0.0.1.0.", (0, 7, -9, 0, 7, -9, 0, 8, 0, 7, -9, 0, 7, -9, 1, 0), "saw", ((0, 7, 1.5), (2, 8, 1), (4, 7, 1.5), (6, 5, 1.5)), False, ("strings", "bass", "pluck", "epiano", "bell"), bpm=90.0),
+    "news": Style("news and trends of videogames: a newsroom pulse, direct and urgent", "minor", (0, 5, 2, 6), "x.....x.x.....x.", "....x.......x...", "xxxxxxxxxxxxxxxx",
+                  "0.00..0.0.00..0.", (7, -9, 7, -9, 9, -9, 7, -9, 7, -9, 7, -9, 11, -9, 9, -9), "pulse",
+                  ((0, 7, 0.75), (1, 7, 0.5), (1.5, 9, 1.5), (4, 9, 0.75), (5, 11, 2), (8, 11, 0.75), (9, 9, 0.5), (9.5, 7, 1.5), (12, 8, 1), (13, 10, 2.5)),
+                  voices=("strings", "bass_pluck", "pluck", "epiano", "bell"), stab="x.........o.....", stab_voice="brass", phrase=4, tune="key", bpm=120.0, root=73.42),
+    "chill": Style("a long explanation with a voice over it: slow, warm, with swing", "major", (1, 4, 0, 5), "x......x..x.....", "....o.......o...", "x.x.x.x.x.x.x.x.",
+                   "0-----....4.....", (0, -9, -9, 4, -9, -9, 7, -9, -9, 6, -9, -9, 4, -9, 2, -9), "sine",
+                   ((2, 9, 1.5), (6, 8, 1), (10, 7, 1.5), (13, 6, 0.5), (14, 5, 2)),
+                   voices=("pad", "bass", "epiano", "chip_soft", "bell"), seventh=True, swing=0.22, phrase=4, tune="key", bpm=80.0, root=87.31),
+    "dance": Style("music videos and dancing: a kick on every beat, piano and a big chorus", "minor", (0, 5, 2, 6), "x...x...x...x...", "....x.......x...", "..O...O...O...O.",
+                   "..0...0...0...07", (0, 4, 7, -9, 4, 7, -9, 4, 0, 4, 7, -9, 9, 7, -9, 4), "square",
+                   ((0, 11, 0.75), (0.75, 11, 0.75), (1.5, 9, 1), (3, 7, 1), (4, 9, 1.5), (6, 7, 2), (8, 11, 0.75), (8.75, 11, 0.75), (9.5, 13, 1), (11, 11, 1), (12, 10, 1.5), (14, 8, 2)), True,
+                   ("pad", "bass_pluck", "pluck", "super", "bell"), stab="x..x..x...x..x..", phrase=4, tune="key", lead_double="chip", bpm=124.0, root=92.5),
+    "funk": Style("rankings, humour, a light controversy: funk with brass and a bass that talks", "dorian", (0, 0, 3, 3), "x.........x..x..", "....x..o.o..x...", "x.xxx.xxx.xxx.xx",
+                  "0..07.0...0.6.7.", (0, -9, -9, 4, -9, 7, -9, -9, 0, -9, 4, -9, -9, 6, -9, -9), "pulse",
+                  ((1.5, 7, 0.5), (2, 9, 0.5), (2.75, 7, 1), (6, 4, 0.5), (6.5, 6, 1)), voices=("pad", "bass_pluck", "pluck", "epiano", "bell"), seventh=True, swing=0.08,
+                  stab="..x...x....x.o..", stab_voice="brass", answer=((5, 11, 0.5), (5.5, 9, 0.5), (7, 7, 0.75)), tune="key", bpm=106.0, root=82.41),
+    "epic": Style("history, records, a great reveal: strings and brass, solemn and wide", "minor", (0, 5, 2, 6), "x.......x..x....", "........x.......", "x...x...x...x...",
+                  "0-------0---0-0-", (0, -9, 4, -9, 7, -9, 4, -9, 0, -9, 4, -9, 7, -9, 9, -9), "saw",
+                  ((0, 7, 3), (3, 9, 1), (4, 9, 4), (8, 11, 3), (11, 9, 1), (12, 10, 2), (14, 8, 2)),
+                  voices=("strings", "bass", "pluck", "brass", "bell"), stab="x...............", stab_voice="brass", phrase=4, tune="key", lead_double="strings", bpm=86.0, root=65.41),
+    "sunny": Style("happy curiosities, pets, the sea: steel drums, light and warm", "major", (0, 3, 4, 3), "x..x....x..x....", "....x.....x.x...", "..x...x...x...x.",
+                   "0..4..0.0..4..2.", (0, -9, 4, 7, -9, 4, -9, 2, 0, -9, 4, 7, -9, 9, 7, -9), "triangle",
+                   ((0, 9, 0.75), (0.75, 11, 0.75), (1.5, 9, 0.5), (2.5, 7, 1.5), (4, 10, 0.75), (4.75, 12, 0.75), (5.5, 10, 0.5), (6.5, 7, 1.5),
+                    (8, 8, 0.75), (8.75, 11, 0.75), (9.5, 8, 0.5), (10.5, 6, 1.5), (12, 7, 1), (13, 5, 1), (14, 3, 2)),
+                   voices=("pad", "bass", "marimba", "steel", "bell"), phrase=4, tune="key", bpm=96.0, root=98.0),
+    "mystery": Style("caves, legends, what nobody knows: slow and hollow, with room between the notes", "minor", (0, 0, 5, 3), "x..o............", "............o...", "......x.......x.",
+                     "0-----------0---", (0, -9, -9, -9, 7, -9, -9, -9, 8, -9, -9, -9, 4, -9, -9, -9), "sine",
+                     ((2, 11, 2), (6, 8, 1.5), (10, 9, 2), (14, 7, 2)), voices=("strings", "bass", "marimba", "whistle", "bell"), phrase=4, tune="key", bpm=75.0, root=77.78),
 }
 
 
@@ -62,19 +92,20 @@ class Song:
     """sections: [(bar, "kick bass hat")]: from that bar on, those instruments ("" = silence, "all" = every one).
     A third item changes the style of that part only: (6, "kick snare bell pad", {"kick": "x...............", "snare": "........x......."}) is a half-time part.
 
-    root: frequency of the tonic. Give the one of the machine (its hits per second, any octave) and the music is in tune with what it moves.
+    root: frequency of the tonic; without it, the one of the style. Give the one of the machine (its hits per second, any octave) and the music is in tune with what it moves.
     stops: a breath before a hit: [(beat, beats)]. Drums and melody hold back and only the pad sounds; it is never silence.
     builds: a roll that climbs into a hit: [(beat, beats)]: claps on the quarters, then eighths, then sixteenths, louder and louder.
     sweep: the music heard through a filter that opens or closes: [(beat, hz), ...]; it travels between them. 400 is "behind a wall", 18000 is open.
     """
 
-    def __init__(self, clock: Clock, style: str | Style, sections: list[tuple], *, root: float = 110.0, seed: int = 1, stops: list[tuple[float, float]] | None = None,
+    def __init__(self, clock: Clock, style: str | Style, sections: list[tuple], *, root: float | None = None, seed: int = 1, stops: list[tuple[float, float]] | None = None,
                  fills: bool = True, volume: float = 1.0, builds: list[tuple[float, float]] | None = None, sweep: list[tuple[float, float]] | None = None) -> None:
         if isinstance(style, str) and style not in STYLES:
             raise ValueError(f"no style of song {style!r}: use {', '.join(STYLES)}")
         self.clock, self.seed, self.stops, self.fills, self.volume = clock, seed, stops or [], fills, volume
         self.style = STYLES[style] if isinstance(style, str) else style      # a Style of its own: dataclasses.replace(STYLES["engine"], chords=..., lead=...)
         self.name = style if isinstance(style, str) else "custom"
+        root = root or self.style.root
         while root >= 98:
             root /= 2
         while root < 49:

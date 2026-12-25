@@ -46,6 +46,7 @@ python3 -m minecraftframes stages                 # escenarios listos; `stages v
 python3 -m minecraftframes look creeper wolf tnt  # fotos, para elegir con los ojos
 python3 -m minecraftframes bones pig              # huesos para actor.pose()
 python3 -m minecraftframes times mi-video         # segundos de cada escena y de cada palabra
+python3 -m minecraftframes music funk epic        # un mp3 de cada estilo de música, para oírlo antes de elegir (sin nombres, todos)
 ```
 
 ## Escribir un video
@@ -53,7 +54,7 @@ python3 -m minecraftframes times mi-video         # segundos de cada escena y de
 ```python
 from minecraftframes import Video, World
 
-v = Video("mi-video", music="curious")            # engine, arcade, curious, tension, un archivo o None
+v = Video("mi-video", music="curious")            # un estilo (`assets music`), un archivo o None
 
 s = v.scene(4)                                    # dura 4 s; o beats=8 (de la música); o say="..." (lo que dure la voz)
 s.world = World.terrain("plains", seed=3)
@@ -176,6 +177,8 @@ Con `v.scene(say="...")` cada escena dura lo que su frase y salen subtítulos pa
 - Una voz de prueba: `voice <nombre> --test` (edge-tts, necesita internet).
 
 ### Al ritmo de la música
+
+Hay once estilos compuestos por la herramienta: `engine`, `arcade`, `curious`, `tension`, `news`, `chill`, `dance`, `funk`, `epic`, `sunny` y `mystery`. La skill `mcf-musical` dice cuál va con cada video.
 
 `v.scene(beats=8)` corta en el compás y `at=s.beat(4)` cae en el cuarto pulso. Un compás son 4 pulsos.
 

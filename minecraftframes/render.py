@@ -92,9 +92,9 @@ def _music_file(v: Video) -> Path:
 def _parts(bars: int) -> list:
     """A song that grows: it begins with the groove, adds the melody, breathes past the middle and ends full."""
     if bars < 4:
-        return [(0, "kick snare hat bass arp pad")]
+        return [(0, "kick snare hat bass arp pad stab")]
     a, b, c = max(1, round(bars * 0.2)), round(bars * 0.55), round(bars * 0.7)
-    rows = [(0, "kick hat bass pad arp"), (a, "kick snare hat bass arp pad lead"), (b, "bass pad arp bell"), (c, "kick snare hat shaker bass arp pad lead bell")]
+    rows = [(0, "kick hat bass pad arp"), (a, "kick snare hat bass arp pad lead stab"), (b, "bass pad arp bell"), (c, "kick snare hat shaker bass arp pad lead bell stab answer")]
     return [r for i, r in enumerate(rows) if i == 0 or r[0] > rows[i - 1][0]]
 
 
@@ -103,6 +103,19 @@ def audio(v: Video, out: Path) -> dict:
     voice = [(s.start + s.voice[0], s.voice[1]) for s in v.scenes if s.voice]
     tracks = sound.mix(v.duration, cues, voice, song(v), music_level=v.music_level)
     return {**sound.master(tracks, out), "cues": len(cues), "voice": bool(voice)}
+
+
+def preview(style: str, seconds: float, out: Path) -> float:
+    """A style of music on its own, as an mp3, arranged as in a video of that length: to choose it by ear. Returns its seconds."""
+    v = Video("preview", music=style)
+    v.scene(beats=4 * max(1, round(seconds * v.bpm / 240)))
+    wav = out.with_suffix(".wav")
+    sound.master({"music": song(v)}, wav)
+    r = subprocess.run([ffmpeg(), "-y", "-v", "error", "-i", str(wav), "-b:a", "160k", str(out)], check=False, capture_output=True, text=True)
+    wav.unlink()
+    if r.returncode:
+        raise RuntimeError(f"ffmpeg could not write {out}: {r.stderr.strip()}")
+    return v.duration
 
 
 # ----------------------------------------------------------------------------- picture

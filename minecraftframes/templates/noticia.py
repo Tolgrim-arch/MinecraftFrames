@@ -9,7 +9,7 @@ Fuentes (dos por dato, una de ellas la original, con la fecha en que las miraste
 
 from minecraftframes import Video, World
 
-v = Video("plantilla-noticia", music="engine", music_level=0.4)
+v = Video("plantilla-noticia", music="news", music_level=0.4)
 
 EJEMPLO = True                       # el estudio y las cifras son inventados: cámbialos y borra esta línea
 ETIQUETA = "§cNOTICIA"

@@ -9,7 +9,23 @@ La duración se mide en pulsos, no en segundos: `v.scene(beats=8)` y `at=s.beat(
 
 ## Elegir la música
 
-- **Compuesta por la herramienta**: `music="engine"` (112 bpm), `"arcade"` (129), `"curious"` (100) o `"tension"` (90). Dura lo que el video. `assets music` dice para qué sirve cada una.
+- **Compuesta por la herramienta**: `music="nombre"`. Dura lo que el video.
+
+  | Estilo | bpm | Para |
+  | --- | --- | --- |
+  | `engine` | 112 | máquinas, cómo funciona por dentro |
+  | `arcade` | 129 | videojuegos, listas de logros |
+  | `curious` | 100 | cuerpo, naturaleza, un pequeño misterio |
+  | `tension` | 90 | una disputa, un riesgo, una cuenta atrás |
+  | `news` | 120 | noticias y tendencias |
+  | `chill` | 80 | explicaciones largas con voz encima |
+  | `dance` | 124 | videos musicales y bailes |
+  | `funk` | 106 | rankings, humor, polémicas ligeras |
+  | `epic` | 86 | historia, récords, grandes revelaciones |
+  | `sunny` | 96 | curiosidades alegres, mascotas, mar |
+  | `mystery` | 75 | cuevas, leyendas, lo que nadie sabe |
+
+  Para que la persona elija de oído: `python3 -m minecraftframes music news funk` deja un mp3 de cada uno en `build/music/` (`--seconds` cambia su duración, `--out` la carpeta).
 - **Un archivo de la persona**: se deja en `projects/<nombre>/audio/` y se escribe `Video(..., music="audio/tema.mp3")`. git ya lo ignora: no se sube.
   - El tempo y el primer pulso se detectan solos, y el video empieza en ese pulso. Míralos antes de escribir: `python3 -m minecraftframes tempo projects/<nombre>/audio/tema.mp3`.
   - Si dice `NOT CLEAR` (o `check` avisa), pregunta el tempo a la persona y escríbelo: `bpm=124`. Con `bpm` propio el video empieza en el segundo 0 del archivo.
