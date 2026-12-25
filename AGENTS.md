@@ -136,7 +136,7 @@ s.build((-2, 0, -2), ["###\n#.#\n###", "###\n#.#\n###", "###\n###\n###"], {"#": 
 `s.mob(tipo, pos, variant=, baby=, scale=...)`, `s.player(pos, skin="skin.png")`, `s.item("diamond", pos)`, `s.block("tnt", pos)`, `s.picture("foto.png", pos, height=3)`.
 
 - Todos: `move`, `turn`, `jump`, `grow`, `spin`, `appear`, `vanish`, `flash`, `sit_on`.
-- Criaturas y jugadores: `walk(punto, punto..., at=, seconds= o speed=)`, `run`, `look_at("camera" | actor | punto)`, `attack(target=)`, `hurt`, `die`, `say("ambient")`, `wave`, `point`, `nod`, `shake`, `dance`, `cheer`, `sit`, `sneak`, `tremble`, `mine`, `hold("diamond_sword")` (con `hand="left"` va en la mano izquierda), `swell` (creeper a punto de explotar), `state(is_angry=1)`, `pose({"head": (0, 30, 0)})`.
+- Criaturas y jugadores: `walk(punto, punto..., at=, seconds= o speed=)`, `run`, `look_at("camera" | actor | punto)`, `attack(target=)`, `hurt`, `die`, `say("ambient")`, `wave`, `point`, `nod`, `shake`, `dance`, `cheer`, `sit`, `sneak`, `tremble`, `mine`, `hold("diamond_sword")` (con `hand="left"` va en la mano izquierda; `"shield"` es el escudo), `swell` (creeper a punto de explotar), `state(is_angry=1)`, `pose({"head": (0, 30, 0)})`.
 - **Aspecto**: `assets mobs horse` dice todo lo que acepta esa criatura (variantes, manchas, armaduras, oficios), y `look horse:white,markings=whitedots,armor=gold` lo dibuja.
   - Aldeano: `biome="desert"` (si no se dice, el del mundo de la escena), `profession="librarian"` (o `"none"`), `level=5`. También el aldeano zombi.
   - Caballo: `variant="black", markings="whitedots", armor="diamond", saddle=True`. Llama: `armor="red"` es su alfombra. Nautilo: `armor=` y `saddle=`.
@@ -150,7 +150,7 @@ s.build((-2, 0, -2), ["###\n#.#\n###", "###\n#.#\n###", "###\n###\n###"], {"#": 
 
 ### Cámara
 
-- `s.camera.shot(actor, "close" | "medium" | "full" | "wide" | "far" | número, angle=25, height=0.25)` encuadra solo. `angle`: 0 de frente, 90 su izquierda, 180 detrás. `follow=True` lo sigue. Deja al actor un poco arriba del centro: los subtítulos van debajo.
+- `s.camera.shot(actor, "close" | "medium" | "full" | "wide" | "far" | número, angle=25, height=0.25)` encuadra solo. `angle`: 0 de frente, 90 su izquierda, 180 detrás. `follow=True` lo sigue. Con una lista (`shot([a, b], "full")`) encuadra a todos juntos. Deja al actor un poco arriba del centro: los subtítulos van debajo.
 - `.push(0.2, seconds=3)` acerca despacio, `.orbit(actor, seconds=4, degrees=90)`, `.zoom(fov)`, `.shake(at, power=)`, `.go(eye=, look=, at=, seconds=)` para lo demás. `seconds=0` es un corte.
 
 ### Texto e interfaz

@@ -75,12 +75,17 @@ class Camera:
         self.keys.sort(key=lambda k: k[0])
         return self
 
-    def shot(self, who: Thing | tuple, size: str | float = "medium", *, angle: float = 25.0, height: float = 0.25, at=0.0, seconds: float = 0.0, fov: float = 42.0, how: str = "smooth",
+    def shot(self, who: Thing | list | tuple, size: str | float = "medium", *, angle: float = 25.0, height: float = 0.25, at=0.0, seconds: float = 0.0, fov: float = 42.0, how: str = "smooth",
              follow: bool = False, side=None) -> Camera:
-        """Frame somebody without calculating anything. size: close, medium, full, wide, far, or how many times its height fits in the picture.
+        """Frame somebody, or a list of actors together, without calculating anything. size: close, medium, full, wide, far, or how many times its height fits in the picture.
         angle: 0 = in front of its face, 90 = its left side, 180 = behind. height: how much the eye rises (0 level, 1 from above, -0.2 from the ground).
         follow: go with it when it moves. side: use this direction of the compass as its front, instead of the way it faces."""
         t0 = self.scene.time(at)
+        group = list(who) if isinstance(who, (list, tuple)) and any(isinstance(w, Thing) for w in who) else None
+        if group and not all(isinstance(w, Thing) for w in group):
+            raise ValueError("shot() takes one actor, a point (x, y, z), or a list with only actors")
+        if group:
+            who = group[0]
         if isinstance(size, str) and size not in SHOTS:
             raise ValueError(f"no shot {size!r}: use {', '.join(SHOTS)}, or a number (2 = twice its height)")
         k, high = SHOTS[size] if isinstance(size, str) else (float(size), 0.5)
@@ -94,12 +99,27 @@ class Camera:
         else:
             front = 0.0
         a = math.radians(front + angle)
+
+        def middle(u: float) -> np.ndarray:                                    # of all of them, at the height of the lowest
+            p = np.array([w.pos(u) for w in group])
+            c = (p.min(0) + p.max(0)) / 2
+            c[1] = p[:, 1].min()
+            return c
+
+        if group:
+            u = max(t0, 0.0) + seconds
+            c, right = middle(u), np.array([math.cos(a), 0, math.sin(a)])
+            sizes = [max(w.size(t0 + max(seconds, 0.5)), 0.3) for w in group]
+            tall = max(max(w.pos(u)[1] - c[1] + w.height * s for w, s in zip(group, sizes, strict=True)), 0.5)
+            span = max(abs(float((w.pos(u) - c) @ right)) + max(w.reach * s, 0.6) for w, s in zip(group, sizes, strict=True))
+            deep = max(abs(float((w.pos(u) - c) @ (-right[2], 0, right[0]))) for w in group)
+            dist = max(tall * k / 2 / lens, span * 1.1 / (lens * self.scene.video.width / self.scene.video.height) + deep)
         away = np.array([-math.sin(a), 0, math.cos(a)]) * dist
         away[1] = dist * height
 
         def aim(t: float) -> np.ndarray:
             u = t if follow else max(t0, 0.0)
-            base = who.pos(u) if thing else np.asarray(who, float)
+            base = middle(u) if group else who.pos(u) if thing else np.asarray(who, float)
             return base + (0, tall * high - dist * lens * 0.10, 0)                # a bit over the middle: the subtitles go below
 
         room: list[float] = []

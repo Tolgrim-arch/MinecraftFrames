@@ -764,7 +764,23 @@ def test_each_hand_holds_its_own_thing(engine):
         two.hold("apple", hand="up")
 
 
-def test_a_shield_is_refused_and_not_drawn_as_a_white_square():
+def test_a_shield_is_held_with_its_model_in_either_hand(engine):
     _, s = scene()
-    with pytest.raises(ValueError, match="shield"):
-        s.player((0, 0)).hold("shield")
+    a = s.player((0, 0))
+    s.camera.shot(a, "full")
+    bare = len(a.quads(0.1, s.textures).p)
+    a.hold("shield").hold("shield", hand="left")
+    assert len(a.quads(0.1, s.textures).p) == bare + 2 * 12                # two cubes each
+
+
+def test_shot_of_several_frames_them_all():
+    _, s = scene()
+    a, b = s.player((-2.5, 0)), s.mob("pig", (2.5, 0))
+    s.camera.shot([a, b], "full", angle=0)
+    for who in (a, b):
+        x, y, d = s.on_screen(who.centre(0), 0)
+        assert d > 0
+        assert 0.1 < x < 0.9
+        assert 0.2 < y < 0.8
+    with pytest.raises(ValueError, match="only actors"):
+        s.camera.shot([a, (0, 0, 0)])

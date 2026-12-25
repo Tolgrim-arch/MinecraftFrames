@@ -130,7 +130,7 @@ def item_paths() -> dict[str, str]:
                       "bucket": "bucket_empty", "cod": "fish_raw", "map": "map_empty", "fishing_rod": "fishing_rod_uncast", "bow": "bow_standby"}.items():
         if own in out:
             out.setdefault(java, out[own])
-    out.pop("shield", None)                                                    # its texture is the skin of a model, not a picture: held, it was a white square
+    out.pop("shield", None)                                                    # its texture is the skin of a model, not a picture: see Shield in actors.py
     return out
 
 

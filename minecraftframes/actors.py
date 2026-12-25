@@ -12,7 +12,7 @@ import numpy as np
 
 from minecraftframes import assets, molang, shapes
 from minecraftframes.blocks import sound_of
-from minecraftframes.mobs import CARRIES, FLOATING, FLYERS, SWIMMERS, VEHICLES, Model, resolve
+from minecraftframes.mobs import CARRIES, FLOATING, FLYERS, SWIMMERS, VEHICLES, Model, _cube, geometry, resolve
 from minecraftframes.raster import CUTOUT, GLOW, TWOSIDED, Quads, Textures
 
 if TYPE_CHECKING:
@@ -799,9 +799,11 @@ class Actor(Thing):
         return q
 
 
-def _in_hand(scene: Scene, name: str) -> Item | Block:
+def _in_hand(scene: Scene, name: str) -> Item | Block | Shield:
     from minecraftframes.blocks import split
 
+    if name == "shield":
+        return Shield(scene)
     if name in assets.item_paths():
         return Item(scene, name, (0, 0, 0))
     try:
@@ -892,14 +894,39 @@ class Item(Thing):
         y = np.array([[math.cos(c), 0, math.sin(c)], [0, 1, 0], [-math.sin(c), 0, math.cos(c)]])
         if not tool:
             hand = np.array([hand[0], hand[1], pz - 0.31 if bone.endswith("item") else pz - 0.34])     # clear of the arm, that would cut it
-        b = math.radians(-100 if tool else 0)                                # the horizontal tip goes forward and a bit up
+        b = math.radians(-65 if tool else 0)                                # the horizontal tip goes forward and a bit up
         x = np.array([[1, 0, 0], [0, math.cos(b), -math.sin(b)], [0, math.sin(b), math.cos(b)]])
         r = np.eye(4)
         up = np.array([[0, -1.0, 0], [1, 0, 0], [0, 0, 1]])
-        r[:3, :3] = (x @ y @ (up if tool else np.eye(3)) @ z) * k
+        # a tool opens to its outer side: straight ahead, from the front it would be only its edge
+        o = math.radians((40 if bone.startswith("left") else -40) if tool else 0)
+        out = np.array([[math.cos(o), 0, math.sin(o)], [0, 1, 0], [-math.sin(o), 0, math.cos(o)]])
+        r[:3, :3] = (out @ x @ y @ (up if tool else np.eye(3)) @ z) * k
         grip = np.array([-0.36, -0.36, 0.0]) if tool else np.array([0.0, -0.3, 0.0])
         r[:3, 3] = hand - r[:3, :3] @ grip
         return self.shape.with_(tex=self.tex).moved(m @ r)
+
+
+class Shield:
+    """The shield is not a flat picture: the game has a model for it, a plate with its handle."""
+
+    name = "shield"
+
+    def __init__(self, scene: Scene) -> None:
+        size, bones = geometry("geometry.shield")
+        im = assets.image("textures/entity/shield")
+        faces = [f for b in bones.values() for c in b["cubes"] for f in _cube(c, b, size, (im.shape[1], im.shape[0]))]
+        self.shape = Quads.make(np.array([p for p, _ in faces]) / 16, np.array([t for _, t in faces]), scene.textures.add(("entity", "shield"), im), flag=CUTOUT)
+
+    def held_quads(self, m: np.ndarray, tx: Textures, model: Model, bone: str) -> Quads:
+        px, py, pz = model.pivot[bone] / 16
+        side = -1 if bone.startswith("left") else 1
+        hand = np.array([px, py, pz - 0.06]) if bone.endswith("item") else np.array([px + _INWARD.get(bone, 0), py - 0.62, pz])
+        a = math.radians(-25 * side)                                           # the plate looks ahead and a bit outward
+        r = np.eye(4)
+        r[:3, :3] = np.array([[math.cos(a), 0, math.sin(a)], [0, 1, 0], [-math.sin(a), 0, math.cos(a)]]) * 0.8
+        r[:3, 3] = hand + (0.08 * side, 0, -0.03) - r[:3, :3] @ (np.array([-1.0, 28.0, 3.0]) / 16)       # by its handle
+        return self.shape.moved(m @ r)
 
 
 class Cast(Thing):
