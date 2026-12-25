@@ -100,11 +100,13 @@ def worn(model: Model, tx: Textures, slot: str, name: str, dye: str | None, m: n
 _REST = ((15.0, 0.0, -13.0), (4.5, 4.0, -2.0))
 _SNEAK = ((20.0, -15.0, -45.0), (2.0, 3.0, -2.0))
 _SWIM = ((0.0, 0.0, -15.0), (5.0, 2.0, -2.0))
+# open, the wings come from the shoulders and meet over the back: with the position of the game, mirrored as here, ten sixteenths of body showed between them
+_OPEN = (-3.0, 0.0, -2.0)
 
 
 def wings(glide: float = 0.0, ratio: float = 1.0, sneak: float = 0.0, swim: float = 0.0) -> tuple[tuple, tuple]:
     """(rotation, position) of the left wing. glide, sneak, swim: how much of each pose, 0..1. ratio: 1 gliding level, 0 diving straight down."""
-    open_ = ((15.0 + 5.0 * ratio, 0.0, -15.0 - 75.0 * ratio), (2.0, 2.0, -2.0))
+    open_ = ((15.0 + 5.0 * ratio, 0.0, -15.0 - 75.0 * ratio), _OPEN)
     rot, pos = _REST
     for (r, p), k in ((_SNEAK, sneak), (_SWIM, swim), (open_, glide)):
         rot = tuple(a + (b - a) * k for a, b in zip(rot, r, strict=True))
