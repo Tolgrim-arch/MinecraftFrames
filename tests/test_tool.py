@@ -561,3 +561,21 @@ def test_a_song_that_is_not_there_is_told(tmp_path, capsys):
     (tmp_path / "video.py").write_text("from minecraftframes import Video\nv = Video('t', music='audio/nada.mp3')\nv.scene(beats=4)\n")
     assert cli.main(["check", str(tmp_path)]) == 1
     assert "no music 'audio/nada.mp3'" in capsys.readouterr().err
+
+
+def test_picture_is_the_same_with_any_number_of_threads(engine):
+    """Rows are dealt out among the threads: none may be drawn twice or left out."""
+    import numba
+
+    v, s = scene()
+    s.world.set((0, 0, -2), "glass")
+    s.mob("pig", (0, 0))
+    s.camera.go((2, 2.5, 5), (0, 0.8, -1))
+    many = v.frame(1.0, engine)
+    n = numba.get_num_threads()
+    numba.set_num_threads(1)
+    try:
+        one = v.frame(1.0, engine)
+    finally:
+        numba.set_num_threads(n)
+    assert np.array_equal(one, many)

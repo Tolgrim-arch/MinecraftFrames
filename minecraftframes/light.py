@@ -103,10 +103,9 @@ def _finish(img, exposure, contrast, saturation, vignette, bloom, flash, fr, fg,
                 fy, fx = min(max((y + 0.5) / k - 0.5, 0.0), h - 1.001), min(max((x + 0.5) / k - 0.5, 0.0), w - 1.001)
                 iy, ix = int(fy), int(fx)
                 ay, ax = fy - iy, fx - ix
-                q = np.empty(3)
-                for c in range(3):
-                    q[c] = (small[iy, ix, c] * (1 - ax) + small[iy, ix + 1, c] * ax) * (1 - ay) + (small[iy + 1, ix, c] * (1 - ax) + small[iy + 1, ix + 1, c] * ax) * ay
-                r, g_, b = r + q[0] * bloom, g_ + q[1] * bloom, b + q[2] * bloom
+                r += ((small[iy, ix, 0] * (1 - ax) + small[iy, ix + 1, 0] * ax) * (1 - ay) + (small[iy + 1, ix, 0] * (1 - ax) + small[iy + 1, ix + 1, 0] * ax) * ay) * bloom
+                g_ += ((small[iy, ix, 1] * (1 - ax) + small[iy, ix + 1, 1] * ax) * (1 - ay) + (small[iy + 1, ix, 1] * (1 - ax) + small[iy + 1, ix + 1, 1] * ax) * ay) * bloom
+                b += ((small[iy, ix, 2] * (1 - ax) + small[iy, ix + 1, 2] * ax) * (1 - ay) + (small[iy + 1, ix, 2] * (1 - ax) + small[iy + 1, ix + 1, 2] * ax) * ay) * bloom
             u, v = (x + 0.5) / W - 0.5, (y + 0.5) / H - 0.5
             vig = 1 - vignette * min(1.0, (u * u * 1.2 + v * v) * 2.4) ** 1.5
             m = 0.2126 * r + 0.7152 * g_ + 0.0722 * b

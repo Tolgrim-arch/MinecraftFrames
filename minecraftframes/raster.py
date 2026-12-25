@@ -14,6 +14,9 @@ from numba import njit, prange
 
 CUTOUT, BLEND, GLOW, TWOSIDED, FLAT, WATER, NOSHADOW = 1, 2, 4, 8, 16, 32, 64
 MIPS = 5
+BANDS = 64
+_LINEAR = (np.arange(256) / 255) ** 2.2                # a texel byte as linear light: a table costs less than a power per sample
+# `_shade` runs for every sample of every frame: nothing in it may ask for memory (no np.empty, np.zeros or new arrays).
 
 
 class Textures:
@@ -239,13 +242,11 @@ def _alpha(pix, tab, tex, u, v):
 @njit(cache=True, parallel=True)
 def _depth(tri, info, n, tex, flag, pix, tab, W, H, zbuf, ids):
     """What each sample sees: the nearest triangle."""
-    bands = 32
     zbuf[:] = 0
     ids[:] = -1
-    for b in prange(bands):
-        lo, hi = H * b // bands, H * (b + 1) // bands - 1
+    for band in prange(BANDS):
         for k in range(n):
-            y0, y1 = max(info[k, 1], lo), min(info[k, 2], hi)
+            y0, y1 = info[k, 1] + (band - info[k, 1]) % BANDS, info[k, 2]
             if y0 > y1:
                 continue
             t = tri[k]
@@ -254,7 +255,7 @@ def _depth(tri, info, n, tex, flag, pix, tab, W, H, zbuf, ids):
             q = info[k, 0]
             cut = (flag[q] & CUTOUT) != 0
             dw0, dw1 = -(cy - by) * inv, -(ay - cy) * inv
-            for y in range(y0, y1 + 1):
+            for y in range(y0, y1 + 1, BANDS):
                 py, px = y + 0.5, info[k, 3] + 0.5
                 w0 = ((cx - bx) * (py - by) - (cy - by) * (px - bx)) * inv
                 w1 = ((ax - cx) * (py - cy) - (ay - cy) * (px - cx)) * inv
@@ -377,10 +378,11 @@ def _sky(dx, dy, dz, S, cloud, sunpix, moonpix, eye, t, out):
 def _shade(t, w0, w1, w2, q, tex, flag, tint, over, nrm, dens, pix, tab, shadow, SM, S, pts, eye, angle, sec, cloud, sunpix, moonpix, out):
     """Light of one point of a triangle, in out[0:3], and its opacity in out[3]."""
     z = w0 * t[0, 2] + w1 * t[1, 2] + w2 * t[2, 2]
-    a = np.empty(8)
-    for c in range(8):
-        a[c] = (w0 * t[0, 3 + c] + w1 * t[1, 3 + c] + w2 * t[2, 3 + c]) / z
-    X, Y, Z = a[5], a[6], a[7]
+    tu = (w0 * t[0, 3] + w1 * t[1, 3] + w2 * t[2, 3]) / z
+    tv = (w0 * t[0, 4] + w1 * t[1, 4] + w2 * t[2, 4]) / z
+    X = (w0 * t[0, 8] + w1 * t[1, 8] + w2 * t[2, 8]) / z
+    Y = (w0 * t[0, 9] + w1 * t[1, 9] + w2 * t[2, 9]) / z
+    Z = (w0 * t[0, 10] + w1 * t[1, 10] + w2 * t[2, 10]) / z
     vx, vy, vz = X - eye[0], Y - eye[1], Z - eye[2]
     dist = math.sqrt(vx * vx + vy * vy + vz * vz) + 1e-9
     vx, vy, vz = vx / dist, vy / dist, vz / dist
@@ -393,12 +395,14 @@ def _shade(t, w0, w1, w2, q, tex, flag, tint, over, nrm, dens, pix, tab, shadow,
     m = 0 if step < 1.5 else min(MIPS - 1, int(math.log2(step) + 0.5))
     base = tab[tex[q], 0]
     off, w, h = tab[tex[q], m, 0], tab[tex[q], m, 1], tab[tex[q], m, 2]
-    tx = pix[off + int((math.floor(a[1]) % base[2]) * h // base[2]) * w + int((math.floor(a[0]) % base[1]) * w // base[1])]
+    tx = pix[off + int((math.floor(tv) % base[2]) * h // base[2]) * w + int((math.floor(tu) % base[1]) * w // base[1])]
     out[3] = tx[3] / 255 * tint[q, 3]
-    col = (((tx[0] / 255) ** 2.2 * tint[q, 0]) * (1 - over[q, 3]) + over[q, 0] * over[q, 3],
-           ((tx[1] / 255) ** 2.2 * tint[q, 1]) * (1 - over[q, 3]) + over[q, 1] * over[q, 3],
-           ((tx[2] / 255) ** 2.2 * tint[q, 2]) * (1 - over[q, 3]) + over[q, 2] * over[q, 3])
-    sky, blk, ao = min(max(a[2], 0.0), 1.0), min(max(a[3], 0.0), 1.0), a[4]
+    col = ((_LINEAR[tx[0]] * tint[q, 0]) * (1 - over[q, 3]) + over[q, 0] * over[q, 3],
+           (_LINEAR[tx[1]] * tint[q, 1]) * (1 - over[q, 3]) + over[q, 1] * over[q, 3],
+           (_LINEAR[tx[2]] * tint[q, 2]) * (1 - over[q, 3]) + over[q, 2] * over[q, 3])
+    sky = min(max((w0 * t[0, 5] + w1 * t[1, 5] + w2 * t[2, 5]) / z, 0.0), 1.0)
+    blk = min(max((w0 * t[0, 6] + w1 * t[1, 6] + w2 * t[2, 6]) / z, 0.0), 1.0)
+    ao = (w0 * t[0, 7] + w1 * t[1, 7] + w2 * t[2, 7]) / z
     if f & GLOW:
         for c in range(3):
             out[c] = col[c] * 1.9
@@ -430,8 +434,8 @@ def _shade(t, w0, w1, w2, q, tex, flag, tint, over, nrm, dens, pix, tab, shadow,
             lit *= min(ndl * 1.15, 1.0) * min(1.0, sky * 1.6)
         side = 1.0 if f & FLAT else 0.78 + 0.22 * ny + 0.06 * abs(nx)
         amb = ao * side
-        sk = sky ** 1.7 * amb
-        bl = blk ** 2.1 * (0.55 + 0.45 * ao)
+        sk = (1.0 if sky == 1.0 else 0.0 if sky == 0.0 else sky**1.7) * amb      # open sky and no torch are the most common
+        bl = (0.0 if blk == 0.0 else blk**2.1) * (0.55 + 0.45 * ao)
         r, g, b = 0.0, 0.0, 0.0
         for i in range(len(pts)):
             lx, ly, lz = pts[i, 0] - X, pts[i, 1] - Y, pts[i, 2] - Z
@@ -449,7 +453,7 @@ def _shade(t, w0, w1, w2, q, tex, flag, tint, over, nrm, dens, pix, tab, shadow,
             rx, ry, rz = vx - 2 * (vx * nx + vy * ny + vz * nz) * nx + wv, vy - 2 * (vx * nx + vy * ny + vz * nz) * ny, vz - 2 * (vx * nx + vy * ny + vz * nz) * nz + wv
             n = math.sqrt(rx * rx + ry * ry + rz * rz)
             fres = (0.06 + 0.94 * (1 - facing) ** 4) * sky
-            ref = np.empty(4)
+            ref = out[4:]                                                      # the second half of `out` is scratch
             _sky(rx / n, abs(ry / n), rz / n, S, cloud, sunpix, moonpix, eye, sec, ref)
             for c in range(3):
                 out[c] = out[c] * (1 - fres) + ref[c] * fres
@@ -464,9 +468,10 @@ def _shade(t, w0, w1, w2, q, tex, flag, tint, over, nrm, dens, pix, tab, shadow,
 @njit(cache=True, parallel=True)
 def _light(tri, ids, tex, flag, tint, over, nrm, dens, info, pix, tab, shadow, SM, S, pts, eye, R, fx, fy, W, H, sec, cloud, sunpix, moonpix, img):
     angle = 2 * fy / H
-    for y in prange(H):
-        out = np.empty(4)
-        for x in range(W):
+    for band in prange(BANDS):                                                 # every BANDS-th row: sky rows are cheap and ground rows dear, so each thread gets of both
+        out = np.empty(8)
+        for i in range((H - band + BANDS - 1) // BANDS * W):
+            y, x = band + i // W * BANDS, i % W
             k = ids[y, x]
             if k < 0:
                 a, b = ((x + 0.5) / W * 2 - 1) * fx, (1 - (y + 0.5) / H * 2) * fy
@@ -490,18 +495,16 @@ def _light(tri, ids, tex, flag, tint, over, nrm, dens, info, pix, tab, shadow, S
 @njit(cache=True, parallel=True)
 def _blend(tri, order, tex, flag, tint, over, nrm, dens, info, pix, tab, shadow, SM, S, pts, eye, fy, W, H, sec, cloud, sunpix, moonpix, zbuf, img):
     angle = 2 * fy / H
-    bands = 32
-    for band in prange(bands):
-        lo, hi = H * band // bands, H * (band + 1) // bands - 1
-        out = np.empty(4)
+    for band in prange(BANDS):
+        out = np.empty(8)
         for k in order:
-            y0, y1 = max(info[k, 1], lo), min(info[k, 2], hi)
+            y0, y1 = info[k, 1] + (band - info[k, 1]) % BANDS, info[k, 2]     # the rows of this triangle that are of this band
             if y0 > y1:
                 continue
             t = tri[k]
             ax, ay, bx, by, cx, cy = t[0, 0], t[0, 1], t[1, 0], t[1, 1], t[2, 0], t[2, 1]
             inv = 1 / ((bx - ax) * (cy - ay) - (cx - ax) * (by - ay))
-            for y in range(y0, y1 + 1):
+            for y in range(y0, y1 + 1, BANDS):
                 for x in range(info[k, 3], info[k, 4] + 1):
                     px, py = x + 0.5, y + 0.5
                     w0 = ((cx - bx) * (py - by) - (cy - by) * (px - bx)) * inv
