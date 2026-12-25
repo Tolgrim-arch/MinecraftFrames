@@ -18,6 +18,8 @@ Una sola idea, comprobada, que se entiende **sin sonido** y se recuerda en una f
 
 ## 2. Guion
 
+Empieza por la plantilla de su tipo: `python3 -m minecraftframes new <nombre> --type curiosidad` (o `explicacion`, `noticia`, `polemica`). Esta es la forma general:
+
 | Parte | Segundos | Qué hace |
 | --- | --- | --- |
 | Gancho | 0 a 2 | Lo más raro, dicho y mostrado a la vez. Sin saludo |

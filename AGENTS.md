@@ -7,6 +7,7 @@ Crea shorts verticales (1080x1920) animados en 3D con los bloques, criaturas, ob
 ```bash
 python3 -m minecraftframes setup                  # crea .venv, instala todo y baja los assets oficiales (~270 MB, una vez)
 python3 -m minecraftframes new mi-video           # crea projects/mi-video/video.py, que ya funciona
+python3 -m minecraftframes new mi-noticia --type noticia   # o empieza por la plantilla de su tipo
 ```
 
 No hace falta activar `.venv`: cualquier Python 3.10 o superior sirve, porque el comando continúa en `.venv` solo. En Windows, y donde no exista `python3`, es `python`.
@@ -180,6 +181,23 @@ Con `v.scene(say="...")` cada escena dura lo que su frase y salen subtítulos pa
 
 Con una canción propia basta `Video("x", music="audio/tema.mp3")`: el tempo y el primer pulso se detectan y el video empieza ahí. `python3 -m minecraftframes tempo archivo.mp3` los dice; si no están claros, se escribe `bpm=`. `music_from=` elige desde qué segundo del archivo suena.
 
+## Plantillas por tipo de video
+
+**Si el video es de uno de estos tipos, empieza por su plantilla**: trae el gancho, el ritmo y el cierre ya montados con personajes propios de Marea.
+
+| `--type` | Para | Estructura |
+| --- | --- | --- |
+| `curiosidad` | un dato que sorprende | gancho, contexto, el dato a la vista, por qué, cierre que se repite |
+| `explicacion` | cómo funciona algo | pregunta, tres pasos que se apilan, resumen |
+| `noticia` | noticias y tendencias | titular, qué pasó, antes y ahora, qué cambia, fuente y pregunta |
+| `polemica` | un conflicto con dos partes | choque, hecho, cada lado con el mismo trato, lo comprobado, pregunta |
+| `musical` | sincronizado con música | golpe en el pulso 0, un bloque por pulso, baile, cambio grande, vuelta al inicio |
+
+- Cambia los textos de arriba (frases cortas; las etiquetas, de una o dos palabras) y, si el tema lo pide, lugares y actores en el montaje.
+- Las escenas habladas duran lo que su frase; la musical se mide en pulsos.
+- Los textos son de muestra (estudio y cifras inventados). Al poner los tuyos borra la línea `EJEMPLO = True`: mientras esté, `check` avisa.
+- Para añadir un tipo: un archivo en `templates/` y una línea en `TEMPLATES`. Las pruebas lo recorren.
+
 ## Lo que hace bueno un short
 
 - El primer segundo ya muestra lo más raro o lo más fuerte, con un texto grande. Nada de presentaciones.
@@ -202,6 +220,7 @@ Con una canción propia basta `Video("x", music="audio/tema.mp3")`: el tempo y e
 | --- | --- |
 | `scene.py` | `Video`, `Scene`, `Camera`, transiciones |
 | `actors.py` | criaturas, jugadores, objetos, bloques sueltos |
+| `templates/` | las plantillas de `new --type`, una por tipo de video |
 | `stages/` | los escenarios listos: `outdoors.py`, `indoors.py`, `depths.py`, `marea.py` |
 | `originals/` | Marea: criaturas, bloques, objetos y pintura de texturas propios |
 | `world.py`, `blocks.py`, `furniture.py` | mundos y modelos de los bloques; muebles y otros de forma propia |
