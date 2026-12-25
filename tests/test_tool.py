@@ -835,3 +835,41 @@ def test_the_elytra_is_behind_and_opens_to_glide():
 def test_armor_errors_carry_the_answer(call, hint):
     with pytest.raises(ValueError, match=hint):
         call(scene()[1])
+
+
+def test_things_are_held_with_the_transforms_of_the_game():
+    from minecraftframes import grip
+
+    _, s = scene()
+    a = s.player((0, 0))
+    centre = {kind: (grip.held(a.model, "rightitem", kind)[:3, 3] * 16).round(2).tolist() for kind in grip.DISPLAY}
+    assert centre["handheld"] == [6.0, 12.5, -6.0]                         # sixteenths: ahead of the fist
+    assert centre["generated"] == [6.0, 13.0, -5.0]
+    assert centre["bow"] == [5.0, 14.5, 0.0]
+    assert centre["rod"] == [6.0, 14.5, -6.0]
+    left = grip.held(a.model, "leftitem", "handheld")
+    assert (left[:3, 3] * 16).round(2).tolist() == [-6.0, 12.5, -6.0]
+    slim = s.player((0, 0), variant="alex")
+    assert (grip.held(slim.model, "rightitem", "handheld")[:3, 3] * 16).round(2).tolist() == [5.5, 12.0, -6.0]
+    assert grip.kind_of("diamond_axe") == "handheld"
+    assert grip.kind_of("apple") == "generated"
+
+
+def test_aiming_and_blocking_need_the_thing_in_the_hand(engine):
+    _, s = scene()
+    a = s.player((0, 0)).hold("bow").hold("shield", hand="left")
+    a.aim(at=0.5, seconds=1.5)
+    assert a._item_state(0.6, "right", a._holding(0.6)) == "bow_pulling_0"
+    assert a._item_state(1.6, "right", a._holding(1.6)) == "bow_pulling_2"
+    assert a._item_state(2.1, "right", a._holding(2.1)) is None            # let go
+    arm = a._extra(1.0)["rightarm"]["rotation"][0]
+    assert arm < -80                                                       # raised ahead
+    a.block(at=2.5)
+    assert a._item_state(2.6, "left", a._holding(2.6, "left")) == "shield_blocking"
+    for act in (s.player((2, 0)).aim, s.player((3, 0)).block):
+        with pytest.raises(ValueError, match="hold"):
+            act()
+    b = s.player((4, 0)).hold("crossbow").aim(0)
+    assert b._item_state(1.3, "right", b._holding(1.3)) == "crossbow_arrow"
+    c = s.player((5, 0)).hold("trident").aim(0)
+    assert len(c.quads(0.5, s.textures).p) > 0

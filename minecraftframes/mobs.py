@@ -217,11 +217,13 @@ class Model:
         if name == "alex" and variant == "default":
             variant = "alex"
         d = self.about = catalogue()[self.name]
+        self.slim = False
         geo = d["geometry"]
         first = next(iter(geo))
         key = "baby" if baby and "baby" in geo else "default" if variant in ("charged", "armor") else variant if variant in geo else "default" if "default" in geo else first
         if variant == "alex" and "geometry.humanoid.customSlim" in _geometries():
             geo, key = {"alex": "geometry.humanoid.customSlim"}, "alex"
+            self.slim = True
         self.baby, self.small = baby, 0.2375 if baby and self.name == "happy_ghast" else 0.5 if baby and "baby" not in geo else 1.0
         if self.name in BOATS:
             size, self.bones = boats.shape(variant == "bamboo", self.name == "chest_boat")

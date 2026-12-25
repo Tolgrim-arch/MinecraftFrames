@@ -127,7 +127,7 @@ def item_paths() -> dict[str, str]:
                       "cooked_porkchop": "porkchop_cooked", "golden_carrot": "carrot_golden", "gunpowder": "gunpowder", "redstone": "redstone_dust",
                       "enchanted_book": "book_enchanted", "book": "book_normal", "music_disc_cat": "record_cat", "music_disc_13": "record_13",
                       "totem_of_undying": "totem", "slime_ball": "slimeball", "ender_eye": "ender_eye", "water_bucket": "bucket_water", "lava_bucket": "bucket_lava",
-                      "bucket": "bucket_empty", "cod": "fish_raw", "map": "map_empty", "fishing_rod": "fishing_rod_uncast", "bow": "bow_standby"}.items():
+                      "bucket": "bucket_empty", "cod": "fish_raw", "map": "map_empty", "fishing_rod": "fishing_rod_uncast", "bow": "bow_standby", "crossbow": "crossbow_standby"}.items():
         if own in out:
             out.setdefault(java, out[own])
     out.pop("shield", None)                                                    # its texture is the skin of a model, not a picture: see Shield in actors.py

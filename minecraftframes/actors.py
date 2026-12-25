@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from minecraftframes import armor as gear
-from minecraftframes import assets, molang, shapes
+from minecraftframes import assets, grip, molang, shapes
 from minecraftframes.blocks import sound_of
 from minecraftframes.mobs import CARRIES, FLOATING, FLYERS, SWIMMERS, VEHICLES, Model, _cube, geometry, resolve
 from minecraftframes.raster import CUTOUT, GLOW, TWOSIDED, Quads, Textures
@@ -244,6 +244,9 @@ class Thing:
         if g[3] > 0:
             ch["over"] = g
         return q.with_(**ch)
+
+
+CHARGE = 1.25                                                                   # seconds to charge a crossbow
 
 
 class Actor(Thing):
@@ -650,6 +653,28 @@ class Actor(Thing):
         self.held.append((self.scene.time(at), hand, None if item is None else _in_hand(self.scene, item)))
         return self
 
+    def aim(self, at=0.0, seconds: float = 1.5, hand: str | None = None):
+        """Aims what it holds (a bow, a crossbow or a trident) and lets go after `seconds`: the bow is drawn in 1 s, the crossbow
+        is charged in 1.25 s and stays aimed. Call hold() first. No arrow flies."""
+        t = self.scene.time(at)
+        for side in (hand,) if hand else ("right", "left"):
+            item = self._holding(t, side)
+            if item is not None and item.name in ("bow", "crossbow", "trident"):
+                self.acts.append((t, seconds, "aim", {"hand": side, "what": item.name}))
+                sound = {"bow": "random.bow", "crossbow": "crossbow.shoot", "trident": "item.trident.throw"}[item.name]
+                self.scene.sound(sound, t + seconds, 0.8, where=self)
+                return self
+        raise ValueError('aim() needs a "bow", a "crossbow" or a "trident" in the hand at that moment: call hold() before')
+
+    def block(self, at=0.0, seconds: float = 1.5, hand: str | None = None):
+        """Raises its shield. Call hold("shield") first."""
+        t = self.scene.time(at)
+        for side in (hand,) if hand else ("left", "right"):
+            item = self._holding(t, side)
+            if item is not None and item.name == "shield":
+                return self._act("block", t, seconds, hand=side)
+        raise ValueError('block() needs a "shield" in the hand at that moment: call hold("shield") before')
+
     def state(self, at=0.0, **query):
         """Answers for the animations of the game: state(is_sitting=1), state(is_angry=1), state(is_sheared=1)..."""
         self.questions.append((self.scene.time(at), {k.lower(): float(v) if not isinstance(v, str) else v for k, v in query.items()}))
@@ -719,8 +744,9 @@ class Actor(Thing):
             add("leftarm", (s * 57, 0, 0))
             hx, hy = self._head(t)
             add("head", (hx, hy, 0))
-            if self._holding(t) and not lying:
-                add("rightarm", (-18, 0, 0))
+            for side, way in (("right", -1), ("left", 1)):                     # an arm with something swings half, and goes a bit ahead
+                if self._holding(t, side) and not lying:
+                    add(f"{side}arm", (-way * s * 28.5 - 18, 0, 0))
             breath = math.cos(math.radians(t * 20 * 5.16)) * 2.6 + 2.6
             add("rightarm", (math.sin(t * 1.34) * 2.6, 0, breath))
             add("leftarm", (-math.sin(t * 1.34) * 2.6, 0, -breath))
@@ -783,6 +809,8 @@ class Actor(Thing):
                 down += 0.10 * k * hit
             elif kind == "tremble":
                 add("body" if "body" in self.model.has else self.model.order[0], (0, 4 * k * math.sin(x * 60), 0), (0.35 * k * math.sin(x * 71), 0, 0))
+        if arms:
+            self._use_pose(t, ex)
         if self.poses:
             goal: dict = {}
             for at, sec, bones in self.poses:
@@ -796,6 +824,55 @@ class Actor(Thing):
                 add(b, **ch)
         ex["__down"] = down
         return ex
+
+    def _use_pose(self, t: float, ex: dict) -> None:
+        """The arms of who aims, throws or blocks: the poses of Java, that take the place of the walk."""
+        for a, sec, kind, more in self.acts:
+            if kind not in ("aim", "block") or not a <= t < a + sec + 0.2:
+                continue
+            k = EASES["smooth"](max(0.0, min(1.0, (t - a) / 0.15, (a + sec + 0.2 - t) / 0.2)))
+            side = 1 if more["hand"] == "right" else -1
+            main, other = f"{more['hand']}arm", "leftarm" if side == 1 else "rightarm"
+            hx, hy = self._head(t)
+
+            def put(arm: str, x: float, y: float, _k=k, ex=ex) -> None:
+                e = ex.setdefault(arm, {"rotation": (0, 0, 0), "position": (0, 0, 0), "scale": (1, 1, 1)})
+                e["rotation"] = tuple(p + (q - p) * _k for p, q in zip(e["rotation"], (x, y, 0), strict=True))
+
+            deg = math.degrees
+            if kind == "block":
+                old = ex.get(main, {}).get("rotation", (0, 0, 0))[0]
+                put(main, old * 0.5 - 54, -30 * side)
+            elif more["what"] == "bow":
+                put(main, -90 + hx, deg(-0.1) * side + hy)
+                put(other, -90 + hx, deg(0.5) * side + hy)
+            elif more["what"] == "trident":
+                put(main, ex.get(main, {}).get("rotation", (0, 0, 0))[0] * 0.5 - 180, 0)
+            else:                                                              # crossbow: it is charged, and then held with both
+                u = min(1.0, (t - a) / CHARGE)
+                if u < 1:
+                    put(main, deg(-0.97), deg(-0.8) * side)
+                    put(other, deg(-0.97) + (-90 - deg(-0.97)) * u, deg(0.4 + 0.45 * u) * side)
+                else:
+                    put(main, -90 + hx + deg(0.1), deg(-0.3) * side + hy)
+                    put(other, deg(-1.5) + hx, deg(0.6) * side + hy)
+
+    def _item_state(self, t: float, hand: str, item) -> str | None:
+        """What it holds changes while it is used: a bow is drawn, a shield blocks."""
+        for a, sec, kind, more in self.acts:
+            if not a <= t < a + sec or more.get("hand") != hand:
+                continue
+            if kind == "block" and item.name == "shield":
+                return "shield_blocking"
+            if kind == "aim" and item.name == more["what"]:
+                if item.name == "bow":
+                    u = min(1.0, t - a)                                        # a full draw takes a second
+                    return f"bow_pulling_{2 if u >= 0.9 else 1 if u >= 0.65 else 0}"
+                if item.name == "crossbow":
+                    u = (t - a) / CHARGE
+                    return "crossbow_arrow" if u >= 1 else f"crossbow_pulling_{2 if u >= 0.8 else 1 if u >= 0.58 else 0}"
+                return "trident_throwing"
+        return None
 
     def _stroke(self, t: float, k: float, under: bool, add) -> None:
         """The arms and the legs of who swims. An arm at 0 lies along the body, at -90 points to the bottom, and at -180 ahead."""
@@ -905,15 +982,17 @@ class Actor(Thing):
             if item is not None and hand:
                 h = by[hand].copy()
                 h[:3, 3] /= 16
-                q = Quads.join([q, self.lit(item.held_quads(m @ h, tx, self.model, hand), t)])
+                q = Quads.join([q, self.lit(item.held_quads(m @ h, tx, self.model, hand, self._item_state(t, side, item)), t)])
         return q
 
 
-def _in_hand(scene: Scene, name: str) -> Item | Block | Shield:
+def _in_hand(scene: Scene, name: str) -> Item | Block | Shaped:
     from minecraftframes.blocks import split
 
-    if name == "shield":
-        return Shield(scene)
+    if name in ("shield", "trident"):
+        return Shaped(scene, name)
+    if name in _FLAT_BLOCKS:                                                   # blocks that in the hand are a flat picture
+        return Item(scene, name, (0, 0, 0), image=assets.image(f"textures/blocks/{_FLAT_BLOCKS[name]}"))
     if name in assets.item_paths():
         return Item(scene, name, (0, 0, 0))
     try:
@@ -924,7 +1003,7 @@ def _in_hand(scene: Scene, name: str) -> Item | Block | Shield:
 
 
 _ITEM_CACHE: dict = {}
-_INWARD = {"rightarm": 0.06, "leftarm": -0.06}          # from the pivot of an arm to the middle of its fist
+_FLAT_BLOCKS = {"torch": "torch_on", "soul_torch": "soul_torch", "redstone_torch": "redstone_torch_on", "copper_torch": "copper_torch"}
 
 
 def extrude(image: np.ndarray, tex: int, flag: int = 0) -> Quads:
@@ -957,9 +1036,10 @@ def extrude(image: np.ndarray, tex: int, flag: int = 0) -> Quads:
 class Item(Thing):
     """An item that floats, turns and can be collected."""
 
-    def __init__(self, scene: Scene, name: str, pos, *, scale: float = 1.0, turning: float = 60.0, bob: float = 0.08, face=0.0, shine: bool = False) -> None:
+    def __init__(self, scene: Scene, name: str, pos, *, scale: float = 1.0, turning: float = 60.0, bob: float = 0.08, face=0.0, shine: bool = False,
+                 image: np.ndarray | None = None) -> None:
         self.name = name
-        im = assets.item(name)
+        im = assets.item(name) if image is None else image
         self.tex = scene.textures.add(("item", name), im)
         key = (name, shine)
         if key not in _ITEM_CACHE:
@@ -988,55 +1068,33 @@ class Item(Thing):
         r[1, 3] = 0.5 + self.bob * (1 + math.sin(t * 2.6))
         return self.lit(self.shape.with_(tex=self.tex).moved(m @ r), t)
 
-    def held_quads(self, m: np.ndarray, tx: Textures, model: Model, bone: str) -> Quads:
-        px, py, pz = model.pivot[bone] / 16
-        if bone.endswith("item"):
-            hand = np.array([px, py, pz - 0.06])
-        else:
-            hand = np.array([px + _INWARD.get(bone, 0), py - 0.62, pz - 0.1])
-        tool = self.name.endswith(("sword", "pickaxe", "axe", "shovel", "hoe", "stick", "rod", "bow", "trident", "mace", "bone"))
-        k = 0.85 if tool else 0.5
-        # the picture goes from its low left corner (the handle) to its top right one: on edge, handle in the fist, pointing ahead
-        a = math.radians(-45 if tool else 0)
-        z = np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1.0]])
-        # a tool is seen on edge from the front, as in the game. A flat thing shows its face, a little to its outer side: on edge it would be a line
-        c = math.radians(90 if tool else 180 + (-25 if bone.startswith("left") else 25))
-        y = np.array([[math.cos(c), 0, math.sin(c)], [0, 1, 0], [-math.sin(c), 0, math.cos(c)]])
-        if not tool:
-            hand = np.array([hand[0], hand[1], pz - 0.31 if bone.endswith("item") else pz - 0.34])     # clear of the arm, that would cut it
-        b = math.radians(-65 if tool else 0)                                # the horizontal tip goes forward and a bit up
-        x = np.array([[1, 0, 0], [0, math.cos(b), -math.sin(b)], [0, math.sin(b), math.cos(b)]])
-        r = np.eye(4)
-        up = np.array([[0, -1.0, 0], [1, 0, 0], [0, 0, 1]])
-        # a tool opens to its outer side: straight ahead, from the front it would be only its edge
-        o = math.radians((40 if bone.startswith("left") else -40) if tool else 0)
-        out = np.array([[math.cos(o), 0, math.sin(o)], [0, 1, 0], [-math.sin(o), 0, math.cos(o)]])
-        r[:3, :3] = (out @ x @ y @ (up if tool else np.eye(3)) @ z) * k
-        grip = np.array([-0.36, -0.36, 0.0]) if tool else np.array([0.0, -0.3, 0.0])
-        r[:3, 3] = hand - r[:3, :3] @ grip
-        return self.shape.with_(tex=self.tex).moved(m @ r)
+    def held_quads(self, m: np.ndarray, tx: Textures, model: Model, bone: str, state: str | None = None) -> Quads:
+        """state: the frame of a bow or a crossbow that is being drawn, such as bow_pulling_1."""
+        shape, tex = self.shape, self.tex
+        if state:
+            im = assets.item(state)
+            tex = tx.add(("item", state), im)
+            if (state, False) not in _ITEM_CACHE:
+                _ITEM_CACHE[(state, False)] = extrude(im, 0, 0)
+            shape = _ITEM_CACHE[(state, False)]
+        return shape.with_(tex=tex).moved(m @ grip.held(model, bone, grip.kind_of(self.name)))
 
 
-class Shield:
-    """The shield is not a flat picture: the game has a model for it, a plate with its handle."""
+class Shaped:
+    """What the game holds with a model and not with a flat picture: the shield and the trident."""
 
-    name = "shield"
-
-    def __init__(self, scene: Scene) -> None:
-        size, bones = geometry("geometry.shield")
-        im = assets.image("textures/entity/shield")
+    def __init__(self, scene: Scene, name: str) -> None:
+        size, bones = geometry(f"geometry.{name}")
+        im = assets.image(f"textures/entity/{name}")
         faces = [f for b in bones.values() for c in b["cubes"] for f in _cube(c, b, size, (im.shape[1], im.shape[0]))]
-        self.shape = Quads.make(np.array([p for p, _ in faces]) / 16, np.array([t for _, t in faces]), scene.textures.add(("entity", "shield"), im), flag=CUTOUT)
+        p = np.array([p for p, _ in faces])
+        # to where Java has these models in the space of its items: a half turn around y, and the origin it uses
+        p = p * (-1, 1, -1) + {"shield": (-1, -28, 1), "trident": (0, -24, 0)}[name]
+        self.name = name
+        self.shape = Quads.make(p / 16 - 0.5, np.array([t for _, t in faces]), scene.textures.add(("entity", name), im), flag=CUTOUT)
 
-    def held_quads(self, m: np.ndarray, tx: Textures, model: Model, bone: str) -> Quads:
-        px, py, pz = model.pivot[bone] / 16
-        side = -1 if bone.startswith("left") else 1
-        hand = np.array([px, py, pz - 0.06]) if bone.endswith("item") else np.array([px + _INWARD.get(bone, 0), py - 0.62, pz])
-        a = math.radians(-25 * side)                                           # the plate looks ahead and a bit outward
-        r = np.eye(4)
-        r[:3, :3] = np.array([[math.cos(a), 0, math.sin(a)], [0, 1, 0], [-math.sin(a), 0, math.cos(a)]]) * 0.8
-        r[:3, 3] = hand + (0.08 * side, 0, -0.03) - r[:3, :3] @ (np.array([-1.0, 28.0, 3.0]) / 16)       # by its handle
-        return self.shape.moved(m @ r)
+    def held_quads(self, m: np.ndarray, tx: Textures, model: Model, bone: str, state: str | None = None) -> Quads:
+        return self.shape.moved(m @ grip.held(model, bone, state or self.name))
 
 
 class Cast(Thing):
@@ -1135,13 +1193,10 @@ class Block(Thing):
                 q = q.with_(over=(1, 1, 1, 0.7))
         return q
 
-    def held_quads(self, m: np.ndarray, tx: Textures, model: Model, bone: str) -> Quads:
-        px, py, pz = model.pivot[bone] / 16
-        r = np.eye(4)
-        a = math.radians(45)
-        r[:3, :3] = np.array([[math.cos(a), 0, math.sin(a)], [0, 1, 0], [-math.sin(a), 0, math.cos(a)]]) * 0.38
-        r[:3, 3] = np.array([px, py - (0 if bone.endswith("item") else 0.62), pz - 0.22]) - r[:3, :3] @ np.array([0.5, 0.5, 0.5])
-        return self.shape.moved(m @ r)
+    def held_quads(self, m: np.ndarray, tx: Textures, model: Model, bone: str, state: str | None = None) -> Quads:
+        centred = np.eye(4)
+        centred[:3, 3] = -0.5
+        return self.shape.moved(m @ grip.held(model, bone, "block") @ centred)
 
 
 class Picture(Thing):
