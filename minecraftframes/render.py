@@ -251,7 +251,7 @@ def _name(t: float) -> str:
     return f"{t:06.2f}".replace(".", "_")
 
 
-def frame(folder: str | Path, times: list[float], *, quality: str = "draft", out: str | Path | None = None) -> list[Path]:
+def frame(folder: str | Path, times: list[float], *, quality: str = "draft", out: str | Path | None = None, zones: bool = False) -> list[Path]:
     v = load(folder)
     if bad := [t for t in times if not 0 <= t <= v.duration]:
         raise RuntimeError(f"no second {bad[0]:g}: the video lasts {v.duration:.2f} s")
@@ -260,12 +260,15 @@ def frame(folder: str | Path, times: list[float], *, quality: str = "draft", out
         t = min(max(t, 0.0), v.duration - 1 / v.fps)
         p = Path(out) if out and len(times) == 1 else v.folder / "build" / f"frame-{_name(t)}.png"
         p.parent.mkdir(parents=True, exist_ok=True)
-        Image.fromarray(v.frame(t, e)).save(p)
+        im = v.frame(t, e)
+        if zones:
+            overlay.draw_zones(overlay.Canvas(im))
+        Image.fromarray(im).save(p)
         files.append(p)
     return files
 
 
-def sheet(folder: str | Path, *, count: int = 12, scene: int | None = None, span: tuple[float, float] | None = None, columns: int | None = None, out: str | Path | None = None) -> Path:
+def sheet(folder: str | Path, *, count: int = 12, scene: int | None = None, span: tuple[float, float] | None = None, columns: int | None = None, out: str | Path | None = None, zones: bool = False) -> Path:
     """Many instants in one picture, each with its second: the cheapest way to see a whole video."""
     v = load(folder)
     if scene is not None:
@@ -283,7 +286,10 @@ def sheet(folder: str | Path, *, count: int = 12, scene: int | None = None, span
     cells = []
     for i in range(count):
         t = min(a + (b - a) * (i + 0.5) / count, v.duration - 1 / v.fps)
-        im = np.array(Image.fromarray(v.frame(t, k)).resize((k.W * 2 // 3, k.H * 2 // 3), Image.LANCZOS))
+        im = v.frame(t, k)
+        if zones:
+            overlay.draw_zones(overlay.Canvas(im))
+        im = np.array(Image.fromarray(im).resize((k.W * 2 // 3, k.H * 2 // 3), Image.LANCZOS))
         c = overlay.Canvas(im)
         c.rect(0, 0, 92, 24, "#000000", 0.75)
         c.paste(overlay.line_art(f"{t:.2f}", 2, "#FFFFFF"), 2, -2)
@@ -434,8 +440,9 @@ def _overlays(s: Scene, t: float, add) -> None:
     boxes = [(o, o.box(t - o.start)) for o in on]
     left, top, right, low = overlay.SAFE
     for o, (a, b, c, d) in boxes:
-        if a < left - 20 or c > right + 60 or b < top - 20 or d > low + 260:
-            add("warning", f"safe{o.name}", t, f"{o.name} goes out of the part that the buttons of the apps leave free ({a:.0f},{b:.0f} to {c:.0f},{d:.0f}; free: {left},{top} to {right},{low})")
+        right = overlay.right_edge(d)
+        if a < left - 8 or c > right + 8 or b < top - 8 or d > low + 8:
+            add("warning", f"safe{o.name}", t, f"{o.name} goes under what the apps draw over the video, see it with `frame --zones` ({a:.0f},{b:.0f} to {c:.0f},{d:.0f}; free: {left},{top} to {right},{low})")
         if a < 0 or c > 1080 or b < 0 or d > 1920:
             add("error", f"cut{o.name}", t, f"{o.name} is cut by the edge: make it smaller or shorter")
         if o.name.startswith("text") and (bad := font.known(o.name[6:-1])):

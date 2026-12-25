@@ -25,4 +25,4 @@ Si la persona no quiere grabar, `voice <nombre> --test` hace una voz sintética 
 | No se pueden emparejar las palabras | La grabación no dice lo mismo que `say`: corrige `say`, o da un archivo por escena |
 | Aviso de escenas sin grabación | Normal antes de grabar. El video saldrá mudo en ellas: no lo entregues como final sin decirlo |
 | Sin red para `--test` | Sigue con los tiempos estimados y pide la grabación |
-| Tapa el título | Los subtítulos van abajo: título en y = 0.16 a 0.25. `captions=False` en `Video` los quita |
+| Tapa el título | Los subtítulos van abajo: título en y = 0.17 a 0.25. `captions=False` en `Video` los quita |

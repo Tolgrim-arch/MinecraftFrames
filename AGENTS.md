@@ -150,7 +150,10 @@ s.build((-2, 0, -2), ["###\n#.#\n###", "###\n#.#\n###", "###\n###\n###"], {"#": 
 
 `s.text(texto, at, until, x=, y=, size=, enter="pop|fade|drop|slam|left|right|type")`. Sin `size`, sale lo más grande que cabe. Un contador: `s.text(lambda t: f"{int(t * 100)}")`. Además: `hearts`, `hotbar`, `toast` (logro), `tooltip`, `bossbar`, `chat`, `image` (una foto real encima) y `crosshair`.
 
-Los títulos van en y = 0.16 a 0.25 y las frases en y = 0.72 a 0.76: lo demás lo tapan los botones de TikTok, Reels y Shorts. `check` avisa.
+Las apps dibujan encima del video. La zona libre, en 1080x1920, va de x = 120 a 960 y de y = 288 a 1440; de y = 840 hacia abajo termina en x = 888, por la columna de me gusta y comentarios (`SAFE` y `BUTTONS` en `overlay.py`).
+Los textos, subtítulos, tarjetas e interfaz se acomodan solos: se corren o se achican. `check` avisa de lo que aun así quede tapado y `frame` o `sheet` con `--zones` lo enseñan.
+Los títulos van en y = 0.17 a 0.25 y las frases en y = 0.68 a 0.72. Los subtítulos van en y = 0.64.
+La zona es para publicaciones normales; un anuncio de Reels o Shorts pide además no bajar de y = 1248 (la línea blanca de `--zones`).
 
 ### Noticias y tecnología
 

@@ -71,7 +71,8 @@ class Textures:
     def pack(self, t: float) -> tuple[np.ndarray, np.ndarray]:
         """(pixels, table) at the second t."""
         if self._packed is None:
-            self._packed = (np.concatenate(self.parts), np.array(self.table, np.int64))
+            parts = self.parts or [np.zeros((1, 4), np.uint8)]                 # a scene with only the sky and texts has no texture
+            self._packed = (np.concatenate(parts), np.array(self.table or [[(0, 1, 1)] * MIPS], np.int64))
         pix, tab = self._packed
         if self.anims:
             tab = tab.copy()

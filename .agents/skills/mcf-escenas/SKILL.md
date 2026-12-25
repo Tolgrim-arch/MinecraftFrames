@@ -55,7 +55,7 @@ s.text("¡Con un puente!", at=1.8, y=0.2, enter="slam")
 | Camina de espaldas o vuelve atrás | Las acciones no están en orden de tiempo |
 | El actor sale de cuadro al caminar | `shot(..., follow=True)` |
 | La criatura se ve de espaldas | Miran al sur: `face="south"`, o `look_at("camera")` |
-| Texto sobre la cara | Títulos en y = 0.16 a 0.25; frases en y = 0.72 a 0.76 |
+| Texto sobre la cara | Títulos en y = 0.17 a 0.25; frases en y = 0.68 a 0.72. `frame --zones` enseña lo que tapan las apps |
 | Muy oscuro | `s.light(actor, "#FFC890", power=2)` o más antorchas |
 
 `MCF_DEBUG=1` delante de un comando enseña el error entero de Python.

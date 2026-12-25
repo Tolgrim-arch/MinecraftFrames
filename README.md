@@ -6,7 +6,7 @@ Shorts verticales animados con los bloques, criaturas, objetos y sonidos oficial
 
 - **Motor 3D propio**: sombras, agua, luz de antorchas, atardeceres, Nether y End. Corre en cualquier computador, sin tarjeta gráfica ni el juego instalado.
 - **Los modelos y animaciones del juego**: más de cien criaturas que caminan, atacan, bailan y explotan.
-- **Pensado para vertical**: encuadres automáticos, subtítulos palabra por palabra y aviso cuando un texto queda bajo los botones de TikTok, Reels o Shorts.
+- **Pensado para vertical**: encuadres automáticos, subtítulos palabra por palabra y textos, subtítulos y tarjetas que se acomodan solos fuera de las barras y los botones de TikTok, Reels y Shorts (`--zones` las enseña).
 - **Sonido completo**: pasos, bloques y voces suenan solos, con música original compuesta a la medida del video.
 - **Pensado para agentes**: un comando revisa el video sin dibujarlo, otro lo muestra entero en una sola imagen, y los errores dicen cómo arreglarlos.
 

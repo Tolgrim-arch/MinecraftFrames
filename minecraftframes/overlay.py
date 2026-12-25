@@ -1,6 +1,7 @@
 """What is drawn over the picture: titles, subtitles and the interface of the game. Sizes are thought for 1080x1920 and scale with the video.
 
-Texts accept the colour codes of the game: "§aGreen §lBold §rnormal". Everything stays inside SAFE, the part that the buttons of TikTok, Reels and Shorts do not cover.
+Texts accept the colour codes of the game: "§aGreen §lBold §rnormal". Everything stays where TikTok, Reels and Shorts do not draw over the video: inside SAFE, and from BUTTONS down also left of the column of like and comments.
+What does not fit there slides aside or gets smaller. `frame` and `sheet` with --zones show what the apps cover.
 """
 
 from __future__ import annotations
@@ -14,7 +15,23 @@ import numpy as np
 
 from minecraftframes import assets, font
 
-SAFE = (60, 210, 960, 1500)                      # left, top, right, bottom, at 1080x1920
+# At 1080x1920, for videos that are published normally (not as ads). No app publishes these measures for that case: they cover the ad templates of the three at the top
+# (TikTok 240, Reels 269, Shorts 288) and leave the lower quarter to the description. Ads are stricter there: ADS_LOW, the bottom that Reels and Shorts ask of an ad.
+SAFE = (120, 288, 960, 1440)                     # left, top, right, bottom
+BUTTONS = (888, 840)                             # the right limit from that height down: the column of like, comments and share
+ADS_LOW = 1248
+FREE = BUTTONS[0] - SAFE[0]                      # the width that is free at any height
+
+
+def right_edge(low: float) -> float:
+    """How far to the right something may go when its bottom is at `low`."""
+    return BUTTONS[0] if low > BUTTONS[1] else SAFE[2]
+
+
+def slide(centre: float, wide: float, low: float) -> float:
+    """The horizontal centre, moved as little as needed so that `wide` pixels stay free."""
+    left, right = SAFE[0], right_edge(low)
+    return (left + right) / 2 if wide >= right - left else min(max(centre, left + wide / 2), right - wide / 2)
 CODES = {"0": "#000000", "1": "#0000AA", "2": "#00AA00", "3": "#00AAAA", "4": "#AA0000", "5": "#AA00AA", "6": "#FFAA00", "7": "#AAAAAA", "8": "#555555", "9": "#5555FF", "a": "#55FF55",
          "b": "#55FFFF", "c": "#FF5555", "d": "#FF55FF", "e": "#FFFF55", "f": "#FFFFFF"}
 
@@ -207,12 +224,13 @@ def text(content, start: float, end: float, *, x: float = 0.5, y: float = 0.2, s
         raise ValueError(f"no entrance {enter!r}: use {', '.join(ENTRANCES)}")
     live, shift = callable(content), 0.0
     first = content(0.0) if live else content
+    room = min(width * 1080, SAFE[2] - SAFE[0])
 
     def art(t: float, k: float) -> np.ndarray:
         s = str(content(t)) if live else content
         if enter == "type":
             s = _typed(s, int(t * 28) + 1)
-        ls, px = fit(first if not live else s, size, width * 1080 * k, bold=bold, most=lines, k=k)
+        ls, px = fit(first if not live else s, size, room * k, bold=bold, most=lines, k=k)
         if enter == "type":
             ls = _wrap_like(ls, s)
         return block_of_text(ls, px, colour, bold=bold, shadow=shadow, outline=outline, align=align)
@@ -223,17 +241,31 @@ def text(content, start: float, end: float, *, x: float = 0.5, y: float = 0.2, s
         if k != 1:
             im = scaled(im, k)
         h, w = im.shape[:2]
-        px, py = (x + dx) * c.W - w / 2, (y + shift + dy) * c.H - h / 2
+        wide = w / (c.k * k)                                                   # without the entrance, so that it does not sway
+        px, py = slide(x * 1080, wide, low) * c.k + dx * c.W - w / 2, (y + shift + dy) * c.H - h / 2
         if back:
             c.rect(px - 10 * c.k, py - 4 * c.k, w + 20 * c.k, h + 8 * c.k, "#000000", back * a)
         c.paste(im, px, py, a)
 
     def box(t: float):
         h, w = art(1e3 if enter == "type" else t, 1.0).shape[:2]
-        return x * 1080 - w / 2, (y + shift) * 1920 - h / 2, x * 1080 + w / 2, (y + shift) * 1920 + h / 2
+        cx = slide(x * 1080, w, (y + shift) * 1920 + h / 2)
+        return cx - w / 2, (y + shift) * 1920 - h / 2, cx + w / 2, (y + shift) * 1920 + h / 2
 
-    _, high, _, low = box(1e3)
-    shift = (max(0.0, SAFE[1] - high) if high > 0 else 0.0) / 1920 or -max(0.0, low - SAFE[3]) / 1920 * (y < 0.85)     # a tall text moves down until it is safe
+    low = 0.0                                                                  # where the text ends, which says how far right it may go
+
+    def settle() -> None:
+        """A tall text moves down until it is under the top bar, and a low one up until it is over the description (unless it was put right at the bottom on purpose)."""
+        nonlocal shift, low
+        shift = 0.0
+        _, high, _, end_of = box(1e3)
+        shift = (max(0.0, SAFE[1] - high) if high > 0 else 0.0) / 1920 or -max(0.0, end_of - SAFE[3]) / 1920 * (y < 0.85)
+        low = end_of + shift * 1920
+
+    settle()
+    if low > BUTTONS[1] and room > FREE:                                       # it reaches the column of buttons: narrower
+        room = FREE
+        settle()
     return Overlay(start, end, draw, f"text {plain(str(first))[:40]!r}", box, 5)
 
 
@@ -266,7 +298,7 @@ def _wrap_like(full: list[str], typed: str) -> list[str]:
     return out
 
 
-def captions(words: list, *, y: float = 0.70, size: int = 11, colour="#FFFFFF", accent="#FFFF55", most: int = 3) -> list[Overlay]:
+def captions(words: list, *, y: float = 0.64, size: int = 11, colour="#FFFFFF", accent="#FFFF55", most: int = 3) -> list[Overlay]:
     """Subtitles by groups of a few words, with the one that is being said in another colour. words: with .text, .start, .end and .pause_after."""
     groups, cur = [], []
     for w in words:
@@ -288,7 +320,7 @@ def captions(words: list, *, y: float = 0.70, size: int = 11, colour="#FFFFFF", 
 
 def _caption(g: list, start: float, end: float, y: float, size: int, colour, accent) -> Overlay:
     words = [w.text.upper() for w in g]
-    room = 2 * min(540 - SAFE[0], SAFE[2] - 540)                             # centred, so the nearer side of the safe part rules
+    room = FREE
 
     def rows_of(widths: list, gap: float, wide: float) -> list[tuple[int, int]]:
         if sum(widths) + gap * (len(widths) - 1) <= wide or len(widths) < 2:
@@ -317,7 +349,7 @@ def _caption(g: list, start: float, end: float, y: float, size: int, colour, acc
         k = min(1.0, 0.8 + 0.2 * t / 0.08)
         for r, row in enumerate(rows):
             w = sum(a.shape[1] for a in row) + gap * (len(row) - 1)
-            x = c.W / 2 - w * k / 2
+            x = slide(540, w / c.k, box(0)[3]) * c.k - w * k / 2
             for a in row:
                 b = scaled(a, k) if k < 1 else a
                 c.paste(b, x, y * c.H - a.shape[0] / 2 + r * 12 * px - (len(rows) - 1) * 6 * px)
@@ -327,9 +359,24 @@ def _caption(g: list, start: float, end: float, y: float, size: int, colour, acc
         rows, s = layout(size)
         w = max(sum(font.width(x, bold=True) for x in words[a:b]) * s + s * (b - a - 1) for a, b in rows)
         high = 60 + (len(rows) - 1) * 6 * s
-        return 540 - w / 2, y * 1920 - high, 540 + w / 2, y * 1920 + high
+        cx = slide(540, w, y * 1920 + high)
+        return cx - w / 2, y * 1920 - high, cx + w / 2, y * 1920 + high
 
     return Overlay(start, end, draw, "captions", box, 6)
+
+
+def draw_zones(c: Canvas) -> None:
+    """What the apps draw over a video, to check by eye. It is for `frame --zones` and `sheet --zones`, never for the mp4."""
+    k, (left, top, right, low), (bx, by) = c.k, SAFE, BUTTONS
+    red = "#FF2030"
+    for x0, y0, x1, y1 in ((0, 0, 1080, top), (0, low, 1080, 1920), (0, top, left, low), (right, top, 1080, by), (bx, by, 1080, low)):
+        c.rect(x0 * k, y0 * k, (x1 - x0) * k, (y1 - y0) * k, red, 0.38)
+    for x in range(left, bx, 48):
+        c.rect(x * k, ADS_LOW * k, 24 * k, 4 * k, "#FFFFFF", 0.8)
+    px = max(1, round(4 * k))
+    for label, x, y in (("barra de arriba", 540, 144), ("descripción y sonido", 540, 1680), ("botones", 984, 1100), ("fin en anuncios", 290, ADS_LOW - 24)):
+        a = line_art(label, px, "#FFFFFF", outline="#000000")
+        c.paste(a, min(x * k - a.shape[1] / 2, c.W - a.shape[1]), y * k - a.shape[0] / 2)
 
 
 # ----------------------------------------------------------------------------- the interface of the game
@@ -337,16 +384,19 @@ def ui(name: str) -> np.ndarray:
     return assets.image(f"textures/ui/{name}")
 
 
-def hearts(value: Callable[[float], float], start: float, end: float, *, x: float = 0.5, y: float = 0.78, size: int = 7, most: int = 20, food: float | None = None) -> Overlay:
+def hearts(value: Callable[[float], float], start: float, end: float, *, x: float = 0.5, y: float = 0.72, size: int = 7, most: int = 20, food: float | None = None) -> Overlay:
     """The bar of life: 20 is full, 1 is half a heart. It trembles when little is left."""
+    units = (most // 2 * 8 + 1) * (1 if food is None else 2) + (0 if food is None else 4)
+    size = max(1, min(size, FREE // units))
+    cx = slide(x * 1080, units * size, y * 1920 + 9 * size)
 
     def draw(c: Canvas, t: float, left: float) -> None:
         v, px = value(start + t), size * c.k
         n = most // 2
         w = (n * 8 + 1) * px
         both = food is not None
-        x0 = x * c.W - (w if not both else w + 2 * px)
-        x0 = x * c.W - w / 2 if not both else x0
+        mid = cx * c.k
+        x0 = mid - w / 2 if not both else mid - (w + 2 * px)
         for i in range(n):
             dy = (math.sin(t * 40 + i * 2.1) > 0.3) * px if v <= 4 else 0
             c.paste(scaled(ui("heart_background"), px), x0 + i * 8 * px, y * c.H + dy)
@@ -355,15 +405,15 @@ def hearts(value: Callable[[float], float], start: float, end: float, *, x: floa
             elif v >= 2 * i + 0.5:
                 c.paste(scaled(ui("heart_half"), px), x0 + i * 8 * px, y * c.H + dy)
             if both:
-                xf = x * c.W + 2 * px + (n - 1 - i) * 8 * px
+                xf = mid + 2 * px + (n - 1 - i) * 8 * px
                 c.paste(scaled(ui("hunger_background"), px), xf, y * c.H)
                 if food >= 2 * i + 1.5:
                     c.paste(scaled(ui("hunger_full"), px), xf, y * c.H)
                 elif food >= 2 * i + 0.5:
                     c.paste(scaled(ui("hunger_half"), px), xf, y * c.H)
 
-    w = (most // 2 * 8 + 1) * size * (1 if food is None else 2)
-    return Overlay(start, end, draw, "hearts", lambda t: (x * 1080 - w / 2, y * 1920, x * 1080 + w / 2, y * 1920 + 9 * size), 2)
+    w = units * size
+    return Overlay(start, end, draw, "hearts", lambda t: (cx - w / 2, y * 1920, cx + w / 2, y * 1920 + 9 * size), 2)
 
 
 def icon(name: str, side: int) -> np.ndarray:
@@ -378,12 +428,14 @@ def icon(name: str, side: int) -> np.ndarray:
     return scaled(im, side / im.shape[1])
 
 
-def hotbar(items: list, start: float, end: float, *, selected: Callable[[float], int], x: float = 0.5, y: float = 0.84, size: int = 5) -> Overlay:
+def hotbar(items: list, start: float, end: float, *, selected: Callable[[float], int], x: float = 0.5, y: float = 0.70, size: int = 4) -> Overlay:
     """The nine boxes of the hand. items: names, ("name", amount) or None."""
+    size = max(1, min(size, FREE // 182))
+    cx = slide(x * 1080, 182 * size, y * 1920 + 22 * size)
 
     def draw(c: Canvas, t: float, left: float) -> None:
         px = size * c.k
-        x0 = x * c.W - 91 * px
+        x0 = cx * c.k - 91 * px
         for i in range(9):
             c.paste(scaled(ui(f"hotbar_{i}"), px), x0 + (1 + i * 20) * px, y * c.H)
             it = items[i] if i < len(items) else None
@@ -396,7 +448,7 @@ def hotbar(items: list, start: float, end: float, *, selected: Callable[[float],
         s = selected(start + t)
         c.paste(scaled(ui("selected_hotbar_slot"), px), x0 + (-1 + s * 20) * px, y * c.H - px)
 
-    return Overlay(start, end, draw, "hotbar", lambda t: (x * 1080 - 91 * size, y * 1920, x * 1080 + 91 * size, y * 1920 + 22 * size), 2)
+    return Overlay(start, end, draw, "hotbar", lambda t: (cx - 91 * size, y * 1920, cx + 91 * size, y * 1920 + 22 * size), 2)
 
 
 def _whole(px: float, w: int, room: float) -> int:
@@ -418,18 +470,20 @@ def toast(title: str, label: str, item: str, start: float, end: float, *, y: flo
     """The notice of an advancement, that comes in from the right."""
     tw = max(font.width(plain(title)), font.width(plain(label)))
     w, h = max(160, tw + 38), 32
+    size = _whole(size, w, SAFE[2] - SAFE[0])
 
     def draw(c: Canvas, t: float, left: float) -> None:
-        px = _whole(size * c.k, w, c.W * 0.92)
-        slide = 1 - min(1.0, t / 0.35, max(0.0, left / 0.35))
-        x0 = c.W - (w + 8) * px * (1 - slide**2) - (c.W - (w + 8) * px) / 2 * (1 - slide)
+        px = _whole(size * c.k, w, (SAFE[2] - SAFE[0]) * c.k)
+        out = 1 - min(1.0, t / 0.35, max(0.0, left / 0.35))
+        x0 = c.W - (w + 8) * px * (1 - out**2) - (c.W - (w + 8) * px) / 2 * (1 - out)
+        x0 += 4 * px * (1 - out)                                             # the 8 dots of margin, shared: centred when it rests
         c.paste(scaled(_panel(w, h), px), x0, y * c.H)
         c.paste(icon(item, round(16 * px)), x0 + 8 * px, y * c.H + 8 * px)
         f = px
         c.paste(line_art(title, f, colour), x0 + 28 * px, y * c.H + 2 * px)
         c.paste(line_art(label, f, "#FFFFFF"), x0 + 28 * px, y * c.H + 13 * px)
 
-    return Overlay(start, end, draw, "toast", lambda t: (540 - min(w * size, 990) / 2, y * 1920, 540 + min(w * size, 990) / 2, y * 1920 + h * size), 7)
+    return Overlay(start, end, draw, "toast", lambda t: (540 - w * size / 2, y * 1920, 540 + w * size / 2, y * 1920 + h * size), 7)
 
 
 def tooltip(name: str, lines: list[str], start: float, end: float, *, x: float = 0.5, y: float = 0.3, size: int = 7, colour="#55FFFF", item: str | None = None) -> Overlay:
@@ -438,10 +492,14 @@ def tooltip(name: str, lines: list[str], start: float, end: float, *, x: float =
     w = max(font.width(plain(s)) for s in ls) + 12 + (20 if item else 0)
     h = 10 * len(ls) + 10 + (2 if lines else 0)
     h = max(h, 26) if item else h
+    size = _whole(size, w, FREE)
+    ww = w * size
+    cy = min(max(y * 1920, SAFE[1] + h * size / 2), SAFE[3] - h * size / 2)
+    cx = slide(x * 1080, ww, cy + h * size / 2)
 
     def draw(c: Canvas, t: float, left: float) -> None:
         k, a, _, _ = _pop(t, left, "pop", "fade")
-        px = _whole(size * c.k, w, c.W * 0.92)
+        px = _whole(size * c.k, w, FREE * c.k)
         art = Canvas(np.zeros((h * px, w * px, 3), np.uint8))
         art.paste(scaled(_panel(w, h, "#100010", "#2A0668", "#100010"), px), 0, 0)
         for i, s in enumerate(ls):
@@ -450,13 +508,12 @@ def tooltip(name: str, lines: list[str], start: float, end: float, *, x: float =
             art.paste(icon(item, 16 * px), (w - 21) * px, 5 * px)
         im = np.dstack([art.img, np.full(art.img.shape[:2], 245, np.uint8)])
         im = scaled(im, k) if k != 1 else im
-        c.paste(im, x * c.W - im.shape[1] / 2, y * c.H - im.shape[0] / 2, a)
+        c.paste(im, cx * c.k - im.shape[1] / 2, cy * c.k - im.shape[0] / 2, a)
 
-    ww = min(w * size, 994)
-    return Overlay(start, end, draw, "tooltip", lambda t: (x * 1080 - ww / 2, y * 1920 - h * size / 2, x * 1080 + ww / 2, y * 1920 + h * size / 2), 4)
+    return Overlay(start, end, draw, "tooltip", lambda t: (cx - ww / 2, cy - h * size / 2, cx + ww / 2, cy + h * size / 2), 4)
 
 
-def bossbar(name: str, value: Callable[[float], float], start: float, end: float, *, y: float = 0.135, size: int = 5, colour="#EC00B8") -> Overlay:
+def bossbar(name: str, value: Callable[[float], float], start: float, end: float, *, y: float = 0.195, size: int = 4, colour="#EC00B8") -> Overlay:
     """The long bar on top. value: 0..1."""
 
     def draw(c: Canvas, t: float, left: float) -> None:
@@ -475,23 +532,24 @@ def bossbar(name: str, value: Callable[[float], float], start: float, end: float
     return Overlay(start, end, draw, "bossbar", lambda t: (540 - 91 * size, y * 1920 - 80, 540 + 91 * size, y * 1920 + 5 * size), 3)
 
 
-def chat(lines: list[tuple[float, str]], start: float, end: float, *, y: float = 0.72, size: int = 6, width: float = 0.86, keep: int = 5) -> Overlay:
+def chat(lines: list[tuple[float, str]], start: float, end: float, *, y: float = 0.70, size: int = 6, width: float = 0.71, keep: int = 5) -> Overlay:
     """Messages of the chat, each one from its second. "<Steve> hola" or with colours."""
+    wide = min(width * 1080, right_edge(y * 1920) - SAFE[0])
 
     def draw(c: Canvas, t: float, left: float) -> None:
         px = max(1, round(size * c.k))
         rows: list[str] = []
         for at, s in lines:
             if at <= start + t:
-                rows += _wrap_coded(s, int(width * c.W / px) - 6, False)
+                rows += _wrap_coded(s, int(wide * c.k / px) - 6, False)
         rows = rows[-keep:]
         h = 10 * px
         for i, s in enumerate(rows):
             yy = y * c.H - (len(rows) - i) * h
-            c.rect(0.05 * c.W, yy, width * c.W, h, "#000000", 0.5)
-            c.paste(line_art(s, px, "#FFFFFF"), 0.05 * c.W + px, yy - 2.6 * px)
+            c.rect(SAFE[0] * c.k, yy, wide * c.k, h, "#000000", 0.5)
+            c.paste(line_art(s, px, "#FFFFFF"), SAFE[0] * c.k + px, yy - 2.6 * px)
 
-    return Overlay(start, end, draw, "chat", lambda t: (54, y * 1920 - 10 * size * keep, 54 + width * 1080, y * 1920), 3)
+    return Overlay(start, end, draw, "chat", lambda t: (SAFE[0], y * 1920 - 10 * size * keep, SAFE[0] + wide, y * 1920), 3)
 
 
 def image(art: np.ndarray, start: float, end: float, *, x: float = 0.5, y: float = 0.35, width: float = 0.6, enter: str = "pop", pixelated: bool = False, border: bool = True) -> Overlay:
@@ -499,6 +557,8 @@ def image(art: np.ndarray, start: float, end: float, *, x: float = 0.5, y: float
     from PIL import Image
 
     cache: dict = {}
+    h = width * 1080 * art.shape[0] / art.shape[1]
+    cx = slide(x * 1080, width * 1080 + 24, y * 1920 + h / 2)                  # 24: the frame around it
 
     def draw(c: Canvas, t: float, left: float) -> None:
         k, a, dx, dy = _pop(t, left, enter, "fade")
@@ -508,15 +568,14 @@ def image(art: np.ndarray, start: float, end: float, *, x: float = 0.5, y: float
             cache.clear()
             cache[w] = np.array(Image.fromarray(art).resize((w, h), Image.NEAREST if pixelated else Image.LANCZOS))
         im = cache[w]
-        x0, y0 = (x + dx) * c.W - im.shape[1] / 2, (y + dy) * c.H - im.shape[0] / 2
+        x0, y0 = cx * c.k + dx * c.W - im.shape[1] / 2, (y + dy) * c.H - im.shape[0] / 2
         if border:
             b = 6 * c.k
             c.rect(x0 - 2 * b, y0 - 2 * b, im.shape[1] + 4 * b, im.shape[0] + 4 * b, "#000000", a)
             c.rect(x0 - b, y0 - b, im.shape[1] + 2 * b, im.shape[0] + 2 * b, "#FFFFFF", a)
         c.paste(im, x0, y0, a)
 
-    h = width * 1080 * art.shape[0] / art.shape[1]
-    return Overlay(start, end, draw, "image", lambda t: (x * 1080 - width * 540, y * 1920 - h / 2, x * 1080 + width * 540, y * 1920 + h / 2), 1)
+    return Overlay(start, end, draw, "image", lambda t: (cx - width * 540, y * 1920 - h / 2, cx + width * 540, y * 1920 + h / 2), 1)
 
 
 def crosshair(start: float, end: float, *, size: int = 6) -> Overlay:

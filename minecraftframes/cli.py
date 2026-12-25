@@ -117,9 +117,11 @@ def _parser() -> argparse.ArgumentParser:
     c.add_argument("--count", type=int, default=12)
     c.add_argument("--scene", type=int)
     c.add_argument("--span", type=_span, help="seconds, such as 3-7.5")
+    c.add_argument("--zones", action="store_true", help="shade what TikTok, Reels and Shorts draw over the video")
     c = cmd("frame", "one instant, or several, as PNG")
     c.add_argument("seconds", nargs="+", type=float)
     c.add_argument("--final", action="store_true", help="at full size")
+    c.add_argument("--zones", action="store_true", help="shade what TikTok, Reels and Shorts draw over the video")
     cmd("check", "find what spoils the video: cameras inside blocks, cut texts, late actions")
     cmd("times", "each scene with its seconds, and the second of each word")
     c = cmd("render", "the mp4. A quick draft, or --final")
@@ -449,9 +451,9 @@ def _run(a) -> int:
 
     p = _project(a.project)
     if a.command == "sheet":
-        print(render.sheet(p, count=a.count, scene=a.scene, span=a.span))
+        print(render.sheet(p, count=a.count, scene=a.scene, span=a.span, zones=a.zones))
     elif a.command == "frame":
-        print("\n".join(str(f) for f in render.frame(p, a.seconds, quality="final" if a.final else "draft")))
+        print("\n".join(str(f) for f in render.frame(p, a.seconds, quality="final" if a.final else "draft", zones=a.zones)))
     elif a.command == "check":
         return int(_check(p) > 0)
     elif a.command == "render":

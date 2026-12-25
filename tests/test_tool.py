@@ -637,3 +637,62 @@ def test_music_can_be_heard_without_a_video(tmp_path, capsys):
         assert 5 < len(x) / sound.SR < 9 and np.abs(x).max() > 0.2
     assert cli.main(["music", "epik", "--out", str(tmp_path)]) == 1
     assert "epic" in capsys.readouterr().err
+
+
+def test_a_scene_with_only_the_sky_and_a_text_can_be_drawn(engine):
+    v = Video("t")
+    s = v.scene(1)
+    s.dimension = "void"
+    s.text("hola")
+    assert v.frame(0.5, engine).any()
+
+
+def _drawn(o, at=2.0):
+    picture = np.zeros((1920, 1080, 3), np.uint8)
+    o.draw(overlay.Canvas(picture), at, 4 - at)
+    return np.nonzero(picture.any(axis=2))
+
+
+AT_THE_EDGES = {
+    "title": lambda s: s.text("Este título es bastante largo y no cabe en una línea", y=0.14),
+    "low text": lambda s: s.text("Y esta frase de abajo, escrita muy baja, explica el dato", y=0.8),
+    "side text": lambda s: s.text("a un lado", x=0.95, y=0.6),
+    "hearts": lambda s: s.hearts(14, food=18),
+    "hotbar": lambda s: s.hotbar(["bread"]),
+    "toast": lambda s: s.toast("Un título de logro", "bread", sound=False),
+    "high tooltip": lambda s: s.tooltip("Cerdo", ["Largo: 16", "Alto: 8"], y=0.15, size=8),
+    "tooltip": lambda s: s.tooltip("Un objeto con nombre largo", ["y una línea"], x=0.9, y=0.6),
+    "bossbar": lambda s: s.bossbar("Jefe", 0.5),
+    "chat": lambda s: s.chat([(0, "<Ana> un mensaje bastante largo que ocupa todo el ancho")]),
+    "image": lambda s: s.image(np.full((8, 8, 4), 255, np.uint8), x=0.9, y=0.6, width=0.4),
+    "source": lambda s: s.source("Ejemplo inventado para la prueba, 25 dic 2026"),
+    "tall card": lambda s: s.headline("Una noticia larga que llena la tarjeta " * 2, y=0.7, source="Ejemplo"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(AT_THE_EDGES))
+def test_nothing_is_drawn_under_the_apps(name):
+    v, s = scene()
+    if name == "image":
+        v.load_image = lambda file: file
+    o = AT_THE_EDGES[name](s)
+    rows, cols = _drawn(o)
+    left, top, right, low = overlay.SAFE
+    assert rows.min() >= top - 8 and rows.max() < low + 8 and cols.min() >= left - 8 and cols.max() < right + 8
+    under = rows > overlay.BUTTONS[1] + 8
+    assert not under.any() or cols[under].max() < overlay.BUTTONS[0] + 8
+    assert not [p for p in render.check(v) if "apps draw" in p.what]
+
+
+def test_the_subtitles_leave_the_buttons_free():
+    v = Video("t")
+    s = v.scene(say="Los subtítulos extraordinariamente largos también quedan libres.")
+    for o in s.subtitles():
+        _, top, right, low = o.box(0)
+        assert right <= overlay.BUTTONS[0] and low <= overlay.SAFE[3] and top >= overlay.BUTTONS[1]
+
+
+def test_frame_with_zones_shades_what_the_apps_cover():
+    picture = np.zeros((1920, 1080, 3), np.uint8)
+    overlay.draw_zones(overlay.Canvas(picture))
+    assert picture[10, 10].any() and picture[1900, 540].any() and picture[1200, 930].any() and not picture[700, 540].any()

@@ -13,11 +13,11 @@ from dataclasses import dataclass
 import numpy as np
 
 from minecraftframes import font
-from minecraftframes.overlay import ENTRANCES, Canvas, Overlay, _pop, _wrap_coded, line_art, plain, rgb, scaled
+from minecraftframes.overlay import ENTRANCES, SAFE, Canvas, Overlay, _pop, _wrap_coded, line_art, plain, rgb, scaled, slide
 
 INK, DIM, SLATE, EDGE, TRACK = "#FFFFFF", "#AEB9CC", "#161C2B", "#05070D", "#2C354A"
 DOTS = (7, 6, 5, 4)                                  # sizes of a dot of the font, from the biggest to the smallest that a phone still reads
-TALL = 1040                                          # the tallest card: from under the top of the phone to over the subtitles
+TALL = 880                                           # the tallest card: from under the top of the phone to over the subtitles
 REVEAL = 0.28
 
 
@@ -122,8 +122,8 @@ def _overlay(plan: _Plan, name: str, start: float, end: float, *, x: float, y: f
     if enter not in ENTRANCES or enter == "type":
         raise ValueError(f"no entrance {enter!r}: use {', '.join(e for e in ENTRANCES if e != 'type')}")
     base = _card(plan.w, plan.h, px, accent)
-    cx, cy = x * 1080, y * 1920
-    cy = max(cy, 215 + plan.h / 2)                    # a tall card goes down until the top buttons leave it free
+    cy = min(max(y * 1920, SAFE[1] + plan.h / 2), SAFE[3] - plan.h / 2)       # between the top bar and the description
+    cx = slide(x * 1080, plan.w, cy + plan.h / 2)                             # and aside from the buttons
 
     def draw(c: Canvas, t: float, left: float) -> None:
         k, a, dx, dy = _pop(t, left, enter, "fade")
@@ -146,7 +146,7 @@ def _room(width: float) -> int:
 
 
 # ----------------------------------------------------------------------------- headline
-def headline(title: str, start: float, end: float, *, kicker: str = "NOTICIA", source: str | None = None, x: float = 0.5, y: float = 0.36, width: float = 0.78, accent="#FF5A4E",
+def headline(title: str, start: float, end: float, *, kicker: str = "NOTICIA", source: str | None = None, x: float = 0.5, y: float = 0.36, width: float = 0.71, accent="#FF5A4E",
              enter: str = "drop") -> Overlay:
     W = _room(width)
     for px, big in ((px, big) for big in (11, 10, 9, 8, 7, 6, 5) for px in (6, 5, 4)):
@@ -180,7 +180,7 @@ def headline(title: str, start: float, end: float, *, kicker: str = "NOTICIA", s
 
 # ----------------------------------------------------------------------------- comparison
 def versus(left: str, right: str, rows: Sequence[tuple], start: float, end: float, *, title: str | None = None, times: Sequence[float] | None = None, every: float = 0.6, x: float = 0.5,
-           y: float = 0.40, width: float = 0.78, colours: tuple[str, str] = ("#3FA9F5", "#FFB03A"), enter: str = "pop") -> Overlay:
+           y: float = 0.40, width: float = 0.71, colours: tuple[str, str] = ("#3FA9F5", "#FFB03A"), enter: str = "pop") -> Overlay:
     """rows: (what, left value, right value) and, to mark who wins, a fourth "left" or "right". Numbers are written in Spanish."""
     W = _room(width)
     data = []
@@ -241,7 +241,7 @@ def versus(left: str, right: str, rows: Sequence[tuple], start: float, end: floa
 
 # ----------------------------------------------------------------------------- timeline
 def timeline(events: Sequence[tuple[str, str]], start: float, end: float, *, title: str | None = None, times: Sequence[float] | None = None, every: float = 0.9, x: float = 0.5,
-             y: float = 0.40, width: float = 0.78, accent="#4ADE80", enter: str = "fade") -> Overlay:
+             y: float = 0.40, width: float = 0.71, accent="#4ADE80", enter: str = "fade") -> Overlay:
     """events: (when, what happened), from the oldest. The one that has just appeared is lit."""
     W = _room(width)
     data = [(str(a), str(b)) for a, b in events]
@@ -288,7 +288,7 @@ def timeline(events: Sequence[tuple[str, str]], start: float, end: float, *, tit
 
 # ----------------------------------------------------------------------------- one figure
 def stat(value: float, label: str, start: float, end: float, *, prefix: str = "", suffix: str = "", decimals: int | None = None, since: float = 0.0, count: float = 1.0,
-         group: bool = True, x: float = 0.5, y: float = 0.36, width: float = 0.78, accent="#FFD84A", enter: str = "pop") -> Overlay:
+         group: bool = True, x: float = 0.5, y: float = 0.36, width: float = 0.71, accent="#FFD84A", enter: str = "pop") -> Overlay:
     """One big figure that counts from `since` to `value` in `count` seconds. group=False for a year."""
     W = _room(width)
     d = _decimals(value) if decimals is None else decimals
@@ -315,7 +315,7 @@ def stat(value: float, label: str, start: float, end: float, *, prefix: str = ""
 
 # ----------------------------------------------------------------------------- bars
 def bars(data: Sequence[tuple[str, float]], start: float, end: float, *, title: str | None = None, unit: str = "", highlight: int | str | None = None, times: Sequence[float] | None = None,
-         every: float = 0.4, decimals: int | None = None, x: float = 0.5, y: float = 0.40, width: float = 0.78, accent="#3FA9F5", mark="#FFD84A", enter: str = "fade") -> Overlay:
+         every: float = 0.4, decimals: int | None = None, x: float = 0.5, y: float = 0.40, width: float = 0.71, accent="#3FA9F5", mark="#FFD84A", enter: str = "fade") -> Overlay:
     """data: (name, value). Every bar starts at zero, so that their lengths can be compared. highlight: the name or number of the one of another colour."""
     W = _room(width)
     items = [(str(a), float(b)) for a, b in data]
@@ -366,7 +366,7 @@ def bars(data: Sequence[tuple[str, float]], start: float, end: float, *, title: 
 
 
 # ----------------------------------------------------------------------------- source
-def source(text: str, start: float, end: float, *, label: str = "Fuente", x: float = 0.5, y: float = 0.762, width: float = 0.78, accent="#AEB9CC", enter: str = "fade") -> Overlay:
+def source(text: str, start: float, end: float, *, label: str = "Fuente", x: float = 0.5, y: float = 0.75, width: float = 0.71, accent="#AEB9CC", enter: str = "fade") -> Overlay:
     """A small tag under everything that says where a fact comes from."""
     W = _room(width)
     s = f"{label}: {text}" if label else text
