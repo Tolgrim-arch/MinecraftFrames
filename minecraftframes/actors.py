@@ -272,6 +272,7 @@ class Actor(Thing):
         self.eyes: list[tuple[float, object]] = []
         self.acts: list[tuple[float, float, str, dict]] = []
         self.held: list[tuple[float, str, Thing | None]] = []
+        self.shots: list = []                                                  # what it has let go: arrows and tridents
         self.poses: list[tuple[float, float, dict]] = []
         self.dead: float | None = None
         self.swell_ch = Channel(0.0)
@@ -653,18 +654,35 @@ class Actor(Thing):
         self.held.append((self.scene.time(at), hand, None if item is None else _in_hand(self.scene, item)))
         return self
 
-    def aim(self, at=0.0, seconds: float = 1.5, hand: str | None = None):
-        """Aims what it holds (a bow, a crossbow or a trident) and lets go after `seconds`: the bow is drawn in 1 s, the crossbow
-        is charged in 1.25 s and stays aimed. Call hold() first. No arrow flies."""
+    def aim(self, at=0.0, seconds: float = 1.5, target=None, hand: str | None = None, damage: bool = True, speed: float | None = None):
+        """Aims what it holds (a bow, a crossbow or a trident) and lets go after `seconds`: the arrow or the trident flies, falls on
+        the way, sticks where it hits, and hurts whom it hits (damage=False: without harm). target: an actor, a position (x, y, z)
+        or (x, z) on the ground: it turns to it and the arc is worked out. Without target it shoots where it faces.
+        speed: blocks a second, lower to see it fly (the game: 60 a bow, 63 a crossbow, 50 the trident). A bow drawn for less than
+        1 s shoots weaker; a crossbow needs more than 1.25 s. The shots stay in `.shots`. Call hold() first, and write before this
+        where the target walks."""
+        from minecraftframes.projectile import SPEED, Shot
+
         t = self.scene.time(at)
         for side in (hand,) if hand else ("right", "left"):
             item = self._holding(t, side)
             if item is not None and item.name in ("bow", "crossbow", "trident"):
-                self.acts.append((t, seconds, "aim", {"hand": side, "what": item.name}))
-                sound = {"bow": "random.bow", "crossbow": "crossbow.shoot", "trident": "item.trident.throw"}[item.name]
-                self.scene.sound(sound, t + seconds, 0.8, where=self)
-                return self
-        raise ValueError('aim() needs a "bow", a "crossbow" or a "trident" in the hand at that moment: call hold() before')
+                break
+        else:
+            raise ValueError('aim() needs a "bow", a "crossbow" or a "trident" in the hand at that moment: call hold() before')
+        what, release = item.name, t + seconds
+        if what == "crossbow" and seconds <= CHARGE:
+            raise ValueError(f"a crossbow takes {CHARGE} s to charge: give aim() more seconds")
+        if target is not None:
+            self.turn(target, t).look_at(target, t)
+        self.acts.append((t, seconds, "aim", {"hand": side, "what": what}))
+        power = min(1.0, (seconds * seconds + 2 * seconds) / 3) if what == "bow" else 1.0
+        self.shots.append(self.scene._add(Shot(self.scene, self, what, release, speed / 20 if speed else SPEED[what] * power, target, damage)))
+        if what == "trident":
+            self.hold(None, release, side)
+        sound = {"bow": "random.bow", "crossbow": "crossbow.shoot", "trident": "item.trident.throw"}[what]
+        self.scene.sound(sound, release, 0.8, where=self)
+        return self
 
     def block(self, at=0.0, seconds: float = 1.5, hand: str | None = None):
         """Raises its shield. Call hold("shield") first."""

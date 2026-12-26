@@ -886,3 +886,105 @@ def test_aiming_and_blocking_need_the_thing_in_the_hand(engine):
     assert b._item_state(1.3, "right", b._holding(1.3)) == "crossbow_arrow"
     c = s.player((5, 0)).hold("trident").aim(0)
     assert len(c.quads(0.5, s.textures).p) > 0
+
+
+def test_an_arrow_flies_to_its_target_sticks_and_hurts(engine):
+    _, s = scene()
+    a, b = s.player((-4, 0)).hold("bow"), s.mob("zombie", (4, 0))
+    a.aim(at=0.2, seconds=1.0, target=b, speed=25)
+    arrow = a.shots[-1]
+    assert arrow.hit is b
+    assert 1.2 < arrow.lands < 2.0
+    assert not arrow.visible(1.1)
+    assert arrow.visible(1.3)
+    assert b.hops                                                          # it was hurt
+    end, later = arrow.pos(arrow.lands), arrow.pos(arrow.lands + 0.5)
+    assert abs(end[0] - 4) < 1.0
+    assert np.linalg.norm(later - end) < 1.0                               # it goes with who it hit
+    b.vanish(2.5)
+    assert not arrow.visible(2.6)
+
+
+def test_a_shot_stops_at_a_wall_and_an_arc_reaches_a_point():
+    from minecraftframes import projectile
+
+    start, goal = np.array([0.0, 1.5, 0.0]), np.array([20.0, 3.0, 0.0])
+    v = projectile.towards(start, goal, 3.0)
+    n = min(np.arange(0.01, 40, 0.01), key=lambda n: np.linalg.norm(projectile.flight(start, v, n) - goal))
+    assert np.linalg.norm(projectile.flight(start, v, n) - goal) < 0.05
+    with pytest.raises(ValueError, match="too far"):
+        projectile.towards(start, np.array([500.0, 0, 0]), 1.0)
+    _, s = scene()
+    s.world.fill((-2, 0, 5), (2, 4, 5), "stone")
+    a = s.player((0, 0)).hold("crossbow")
+    a.aim(at=0, seconds=1.5)
+    assert a.shots[0].hit == "block"
+    assert 4.5 < a.shots[0].pos(3.0)[2] < 5.5
+    with pytest.raises(ValueError, match="1.25"):
+        s.player((3, 0)).hold("crossbow").aim(0, seconds=1.0)
+
+
+def test_a_thrown_trident_leaves_the_hand(engine):
+    _, s = scene()
+    a = s.player((0, 0)).hold("trident")
+    a.aim(at=0, seconds=1.0, target=(0, 6))
+    assert a._holding(0.5) is not None
+    assert a._holding(1.1) is None
+    assert a.shots[0].name == "thrown_trident"
+    assert len(a.shots[0].quads(2.0, s.textures).p) > 0
+
+
+# The grips that the person approved, as the game has them. If one of these fails, the grip moved: only the game can justify a new number.
+_GRIPS = {
+    "generated": ([0.485, 0.8675, -0.4775], [-0.265, 0.8675, -0.4775]),
+    "handheld": ([0.29, 0.6699, -0.6605], [-0.46, 0.6699, -0.6605]),
+    "rod": ([0.46, 1.0176, -0.6605], [-0.29, 1.0176, -0.6605]),
+    "bow": ([0.1698, 0.867, -0.3025], [-0.3471, 0.8725, -0.3333]),
+    "crossbow": ([0.8238, 0.5834, -0.2212], [-0.2091, 0.4187, -0.2212]),
+    "block": ([0.4545, 0.8518, -0.336], [-0.3485, 0.8793, -0.2335]),
+    "shield": ([1.1, 0.3, -0.8], [-1.1, 1.7, -0.8]),
+    "shield_blocking": ([0.0179, 0.7133, -1.1485], [-1.3179, 1.1141, -0.779]),
+    "trident": ([1.2491, 0.5018, -1.4875], [-0.5491, 1.7232, -1.4875]),
+    "trident_throwing": ([0.975, 1.5125, 1.2375], [-0.975, 0.1125, 1.2375]),
+}
+
+
+def test_every_grip_of_each_hand_stays_as_approved():
+    from minecraftframes import grip
+
+    _, s = scene()
+    a = s.player((0, 0))
+    assert set(_GRIPS) == set(grip.DISPLAY)
+    for kind, both in _GRIPS.items():
+        for bone, want in zip(("rightitem", "leftitem"), both, strict=True):
+            got = grip.held(a.model, bone, kind)[:3] @ [0.2, 0.3, 0.1, 1]      # a point off the centre: it sees turns and sizes too
+            np.testing.assert_allclose(got, want, atol=1e-3, err_msg=f"{kind} {bone}")
+
+
+@pytest.mark.parametrize(("item", "act", "t", "want"), [
+    ("diamond_sword", None, 0.8, [-0.374, 0.849, 0.46]),
+    ("diamond_sword", "attack", 0.1, [-0.448, 1.836, 0.323]),
+    ("iron_pickaxe", "mine", 0.4, [-0.235, 1.489, 0.675]),
+    ("bow", "aim", 1.2, [-0.252, 1.289, 0.397]),
+    ("crossbow", "aim", 1.4, [-0.234, 1.337, 0.776]),
+    ("trident", "aim", 0.8, [-0.352, 1.847, 0.182]),
+    ("shield", "block", 0.8, [-0.104, 0.996, 0.476]),
+])
+def test_what_the_hand_holds_moves_as_approved(item, act, t, want):
+    _, s = scene()
+    a = s.player((0, 0)).hold(item)
+    if act == "attack":
+        a.attack(0)
+    elif act == "mine":
+        a.mine(0.2)
+    elif act == "aim":
+        a.aim(0, seconds=1.5)
+    elif act == "block":
+        a.block(0)
+    m, by, _, _ = a._stand(t)
+    bone = a._hand_bone(by, "right")
+    h = by[bone].copy()
+    h[:3, 3] /= 16
+    thing = a._holding(t)
+    q = thing.held_quads(m @ h, s.textures, a.model, bone, a._item_state(t, "right", thing))
+    np.testing.assert_allclose(q.p.reshape(-1, 3).mean(0), want, atol=2e-3)

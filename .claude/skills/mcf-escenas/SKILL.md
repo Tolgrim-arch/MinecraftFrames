@@ -45,6 +45,19 @@ s.text("¿Cómo cruzar\n§bsin mojarse?", until=1.8, y=0.2)
 s.text("¡Con un puente!", at=1.8, y=0.2, enter="slam")
 ```
 
+## Objetos en la mano y disparos
+
+**Los objetos se sostienen como en Minecraft.** No gires ni corrijas un agarre para que se luzca, ni en el video ni en la herramienta: se mueve la cámara. Una espada o un pico de frente se ven de canto; usa `angle=45` o más.
+
+```python
+archer = s.player((-4, 0)).hold("bow")
+dummy = s.mob("zombie", (4, 0))
+archer.aim(at=0.3, seconds=1.2, target=dummy, speed=25)
+s.camera.shot([archer, dummy], "full", angle=0)
+```
+
+`aim` sirve para `bow`, `crossbow` (más de 1,25 s) y `trident`; `block(at)` levanta un `shield`. La flecha cae, se clava en lo primero que toca (bloque o criatura) y hiere (`damage=False` no). Escribe antes por dónde camina el blanco.
+
 ## Problemas frecuentes
 
 | Se ve o se lee | Causa y arreglo |
